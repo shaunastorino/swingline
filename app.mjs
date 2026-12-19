@@ -1,0 +1,326 @@
+import {findPhases,metrics,observations,names,hand,mid,good} from './engine.mjs'
+import {icon} from './icons.mjs'
+const $=id=>document.getElementById(id), on=(id,fn)=>$(id).onclick=fn, show=(id,visible=true)=>$(id).hidden=!visible, txt=(id,s)=>$(id).textContent=s
+const v=$('movie'),src=$('source'),canvas=$('overlay'),c=canvas.getContext('2d'),dial=$('importer')
+const sampleUrl=v.canPlayType('video/mp4; codecs="avc1.42E01E"')?'sample.mp4':'sample.webm'
+let data, currentUrl, file, previewUrl, job=0, timer, savedKey, drawId, sample, preparing=false
+const clamp=(n,a,b)=>Math.min(b,Math.max(a,n))
+function toast(s){txt('toast',s);show('toast');clearTimeout(timer);timer=setTimeout(()=>show('toast',false),4400)}
+function popup(title,html){v.pause();txt('popTitle',title);$('content').innerHTML=html;$('popup').showModal()}
+document.querySelectorAll('.close').forEach(btn=>btn.onclick=()=>btn.closest('dialog').close())
+on('help',()=>popup('Filming guide','<p><b>Face-on</b><br>Place the phone at hand height, facing your chest and perpendicular to the target line. Use this view to check lateral sway.</p><p><b>Down the line</b><br>Position the phone behind your hands, pointing parallel to the target line. Use this view for posture and hip depth.</p><p><b>Capture one full swing</b><br>Keep your feet, head, hands and club in view. Use a stable camera, good light and a clear background. Include a short pause before takeaway and hold your finish.</p><p>Use standard-speed footage for time measurements. On slow-motion clips the times reflect video playback. H.264 MP4 works best.</p>'))
+on('info',()=>popup('Reading your metrics','<p><b>Tempo</b><br>Backswing duration divided by downswing duration. We time address to the top, then the top to estimated impact, using the clip’s playback clock.</p><p><b>Position changes</b><br>Movement is relative to the nose-to-ankle distance at setup. Face-on shows sideways nose and hip movement from address to the top. Down the line shows vertical nose movement to the top, plus horizontal hip movement and torso tilt change to impact.</p><p><b>Check the markers</b><br>We estimate impact from the return of your hands near setup height, without detecting ball contact. Edit markers to correct timing. Guides show your setup nose and hip positions.</p><p>This is a 2D estimate. Camera motion, body rotation and occlusion can change the numbers. Compare clips taken from the same position.</p>'))
+on('about',()=>popup('About Swingline','<p>Video frames are processed in this browser with <a href="vendor/LICENSE.txt">MediaPipe Pose Landmarker Lite</a>. Swingline estimates swing positions from your wrist path and applies simple coaching rules. These are practice suggestions, not a professional assessment.</p><p>The app does not measure ball flight, club speed or precise face angle. Verify the key frames before comparing swings.</p><p>Save swing stores a copy of the original video and analysis only in this browser. Use Saved swings to delete copies.</p><p>Sample video by <a href="https://www.pexels.com/video/5200681/" target="_blank" rel="noopener">Luke Yanko on Pexels</a>, cropped and trimmed. Sample markers were reviewed by hand. <a href="vendor/font-license.txt">DM Sans</a>.</p>'))
+on('print',()=>{v.pause();$('practice').open=true;window.print()})
+function wait(el,event,ms=15000){
+ return new Promise((resolve,reject)=>{
+  const ok=()=>finish(true),bad=()=>finish(false),t=setTimeout(bad,ms)
+  function finish(yes){clearTimeout(t);el.removeEventListener(event,ok);el.removeEventListener('error',bad);if(yes)resolve();else reject(Error('Could not decode the video. Try exporting it as H.264 MP4 and loading it again.'))}
+  el.addEventListener(event,ok);el.addEventListener('error',bad)
+ })
+}
+async function load(el,url){const p=wait(el,'loadeddata',30000);el.src=url;el.load();await p}
+async function seek(el,t){if(Math.abs(el.currentTime-t)<.0001&&!el.seeking&&el.readyState>=2)return;const p=wait(el,'seeked');el.currentTime=t;await p}
+function nearest(t){
+ const f=data.frames;let a=0,b=f.length-1
+ while(a<b){const m=(a+b)>>1;if(f[m].t<t)a=m+1;else b=m}
+ return a>0&&t-f[a-1].t<f[a].t-t?a-1:a
+}
+const at=i=>data.frames[i].t
+function draw(){
+ if(!data||preparing)return
+ const {frames,marks,w,h,start,end}=data
+ const t=clamp(v.currentTime,start,end),i=nearest(t),p=frames[i].p
+ $('time').value=t;$('time').style.setProperty('--at',100*(t-start)/(end-start)+'%')
+ txt('now',(t-start).toFixed(2))
+ const current=marks.reduce((r,m,j)=>Math.abs(at(m)-t)<Math.abs(at(marks[r])-t)?j:r,0)
+ const phases=['Address','Takeaway','Top of backswing','Impact estimate','Finish']
+ if(data.notes){
+  txt('frameName',phases[current]);txt('frameTime',(at(marks[current])-start).toFixed(2)+' s')
+  txt('frameNote',data.notes[current])
+ }
+ txt('phase',Math.abs(at(marks[current])-t)<.046?phases[current]:t<at(marks[0])?'Setup':t<at(marks[2])?'Backswing':t<at(marks[3])?'Downswing':'Follow-through')
+ Array.from($('thumbs').children).forEach((el,j)=>el.classList.toggle('selected',j===current))
+ c.clearRect(0,0,canvas.width,canvas.height)
+ const u=Math.min(w,h)/410
+ c.lineJoin=c.lineCap='round';c.shadowColor='#00100899';c.shadowBlur=3*u
+ const lines=(path,color,width)=>{
+  c.strokeStyle=color;c.lineWidth=width*u;c.beginPath()
+  path.forEach(([x,y],j)=>j?c.lineTo(x,y):c.moveTo(x,y));c.stroke()
+ }
+ const dot=(pt,r,color)=>{c.beginPath();c.arc(pt[0],pt[1],r*u,0,Math.PI*2);c.fillStyle=color;c.fill()}
+ if($('guide').checked){
+  const base=frames[marks[0]].p,hip=mid(base,23,24)
+  c.setLineDash([6*u,5*u])
+  for(const [x,y] of [base[0],hip]){
+   lines([[0,y],[w,y]],'#8dd7ff',1.4);lines([[x,0],[x,h]],'#8dd7ff',1.4)
+  }
+  c.setLineDash([])
+ }
+ if($('pose').checked&&good(p)){
+  const pairs=[[11,12],[12,24],[23,24],[11,23],[11,13],[13,15],[12,14],[14,16],[23,25],[25,27],[24,26],[26,28]]
+  for(const [a,b] of pairs)if(Math.min(p[a][2],p[b][2])>.25)lines([p[a],p[b]],'#eafff7ed',1.85)
+  for(const k of [0,11,12,13,14,15,16,23,24,25,26,27,28])if(p[k][2]>.25){dot(p[k],3.6,'#09221c');dot(p[k],2.6,'#c0ff67')}
+ }
+ if($('trail').checked){
+  const path=frames.slice(marks[0],Math.min(i,marks[4])+1).filter(f=>good(f.p)).map(f=>hand(f.p))
+  if(path.length){
+   lines(path,'#142a1188',4);lines(path,'#c2ff4c',2.6)
+   dot(path.at(-1),4.4,'#c2ff4c')
+  }
+ }
+}
+function go(t){v.pause();v.currentTime=clamp(t,data.start,data.end);draw()}
+function step(n){go(at(clamp(nearest(v.currentTime)+n,0,data.frames.length-1)))}
+function loop(){
+ draw()
+ if(v.currentTime>=data.end-.008){v.pause();v.currentTime=data.end;return}
+ if(!v.paused)drawId=requestAnimationFrame(loop)
+}
+function play(){
+ if(!data||preparing)return
+ if(!v.paused){v.pause();return}
+ if(v.currentTime>=data.end-.04)v.currentTime=data.start
+ v.play().catch(()=>toast('Press play to resume.'))
+}
+v.onplay=()=>{$('play').innerHTML=icon('pause');$('play').ariaLabel='Pause';loop()}
+v.onpause=()=>{cancelAnimationFrame(drawId);$('play').innerHTML=icon('play');$('play').ariaLabel='Play';draw()}
+v.onseeked=draw
+on('play',play);on('movie',play);on('prev',()=>step(-1));on('next',()=>step(1))
+$('speed').onchange=()=>v.playbackRate=+$('speed').value
+$('time').oninput=e=>go(+e.target.value)
+for(const id of ['trail','pose','guide'])$(id).onchange=draw
+on('full',async()=>{
+ const el=$('screen')
+ if(document.fullscreenElement)return document.exitFullscreen()
+ try{await el.requestFullscreen()}catch{el.classList.toggle('expanded');resize()}
+})
+window.addEventListener('keydown',e=>{
+ if(e.key==='Escape'){$('screen').classList.remove('expanded');resize()}
+ if(!data||$('workspace').hidden||document.querySelector('dialog[open]')||e.target.matches('button,input,select'))return
+ if(['ArrowRight','ArrowLeft',' '].includes(e.key)){e.preventDefault();if(e.key===' ')play();else step(e.key==='ArrowLeft'?-1:1)}
+})
+function numbers(){
+ data.notes=observations(data)
+ const {values,tip,detail,drill}=metrics(data)
+ const [tempo,b,d,...other]=values
+ $('numbers').innerHTML='<div class="tempo">'+tempo[0]+'<strong>'+tempo[1]+'</strong></div><div class="bar"><i style="flex:'+parseFloat(b[1])+'"></i><i style="flex:'+parseFloat(d[1])+'"></i></div><div class="timepair">'+[b,d].map(a=>'<div><label>'+a[0]+'</label><b>'+a[1]+'</b></div>').join('')+'</div>'+other.map(([k,s],j)=>'<div class="row"><span>'+icon(['head','hip','tilt'][j])+k+'</span><strong>'+s+'</strong></div>').join('')
+ txt('tip',tip);txt('detail',detail);txt('drill',drill);$('practice').open=false
+}
+async function makeThumbs(){
+ const local=data,btns=[]
+ $('thumbs').replaceChildren()
+ const clip=document.createElement('video');clip.muted=true;clip.playsInline=true;clip.preload='auto'
+ const cv=document.createElement('canvas');cv.width=300;cv.height=182
+ names.forEach((name,j)=>{
+  const b=document.createElement('button');b.className='thumb';const im=document.createElement('img');im.alt='';im.src=local.thumbs?.[j]||'data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs='
+  b.append(im,name);b.onclick=()=>{go(at(data.marks[j]));$('marker').selectedIndex=j}
+  $('thumbs').append(b);btns.push(im)
+ })
+ draw()
+ if(local.thumbs?.length===5)return
+ try{
+  await load(clip,v.src)
+  const thumbs=[]
+  for(let j=0;j<5;j++){
+   if(local!==data)return
+   const m=local.marks[j]
+   await seek(clip,local.frames[m].t+.0005)
+   const ctx=cv.getContext('2d'),W=clip.videoWidth,H=clip.videoHeight
+   ctx.fillStyle='#0b1011';ctx.fillRect(0,0,300,182)
+   const scale=Math.min(300/W,182/H)
+   ctx.drawImage(clip,(300-W*scale)/2,(182-H*scale)/2,W*scale,H*scale)
+   btns[j].src=cv.toDataURL('image/jpeg',.84);thumbs.push(btns[j].src)
+  }
+  local.thumbs=thumbs
+ }catch{}finally{clip.removeAttribute('src');clip.load()}
+}
+function resize(){
+ const el=$('screen')
+ if(!data||!el.clientWidth)return
+ const fullscreen=document.fullscreenElement||el.classList.contains('expanded')
+ el.style.height=fullscreen?'100dvh':(el.clientWidth/clamp(data.w/data.h,matchMedia('(max-width:580px)').matches ? .7 : .98,1.96)+(matchMedia('(max-width:580px)').matches?52:30))+'px'
+}
+window.addEventListener('resize',resize)
+document.addEventListener('fullscreenchange',resize)
+function workspace(){
+ show('workspace');show('saved',false);resize();$('library').classList.remove('active');$('analyzer').classList.add('active')
+}
+async function openSwing(item){
+ v.pause();preparing=true
+ const url=item.file?URL.createObjectURL(item.file):sampleUrl
+ try{await load(v,url);await seek(v,item.frames[item.marks[2]].t+.001)}
+ catch(e){if(item.file)URL.revokeObjectURL(url);throw e}finally{preparing=false}
+ if(currentUrl)URL.revokeObjectURL(currentUrl)
+ currentUrl=item.file?url:null
+ data=item;savedKey=item.key
+ workspace();show('editor',false);show('sample',!item.demo);show('save',!item.demo)
+ $('save').innerHTML=icon('save')+(item.key?'Update swing':'Save swing')
+ txt('tag',item.demo?'Sample swing':item.key?'Saved swing':'Your swing')
+ txt('club',data.club);txt('angle',data.view)
+ txt('total',(item.end-item.start).toFixed(2));txt('duration',$('total').textContent+' s')
+ canvas.width=item.w*2;canvas.height=item.h*2;c.setTransform(2,0,0,2,0,0)
+ $('screen').style.aspectRatio=String(clamp(item.w/item.h, .98,1.96))
+ resize()
+ v.playbackRate=+$('speed').value
+ $('time').min=item.start;$('time').max=item.end
+ $('marker').selectedIndex=2
+ numbers();makeThumbs();window.scrollTo(0,0)
+}
+names.forEach(name=>$('marker').add(new Option(name,name)))
+on('edit',()=>{show('editor',$('editor').hidden);if(!$('editor').hidden){v.pause();$('editor').scrollIntoView({block:'nearest',behavior:'smooth'})}})
+$('marker').onchange=()=>go(at(data.marks[$('marker').selectedIndex]))
+on('set',()=>{
+ const j=$('marker').selectedIndex,i=nearest(v.currentTime)
+ if(i<=data.marks[j-1]||i>=data.marks[j+1])return toast('Keep the marker between its neighbors.')
+ if(!good(data.frames[i].p))return toast('Tracking is unclear here. Try a nearby frame.')
+ data.marks[j]=i;data.thumbs=null;numbers();makeThumbs();toast(names[j]+' updated.')
+})
+on('reset',()=>{data.marks=data.original.slice();data.thumbs=null;numbers();makeThumbs();go(at(data.marks[2]))})
+on('analyzer',workspace)
+function demo(){return openSwing({...sample,marks:sample.original.slice()}).catch(e=>toast(e.message))}
+on('sample',demo)
+function busy(b){show('busy',b);show('form',!b);txt('error','')}
+function clearPreview(){
+ src.pause();src.removeAttribute('src');src.load()
+ if(previewUrl)URL.revokeObjectURL(previewUrl)
+ previewUrl=null;file=null;show('review',false);show('drop');$('analyze').disabled=true;$('file').value=''
+}
+function promptUpload(){v.pause();busy(false);clearPreview();dial.showModal()}
+on('upload',promptUpload);on('again',promptUpload)
+dial.onclose=()=>{job++;clearPreview()}
+on('drop',()=>$('file').click());on('replace',()=>$('file').click())
+$('file').onchange=e=>{if(e.target.files[0])choose(e.target.files[0])}
+on('try',async()=>{
+ try{
+  const res=await fetch(sampleUrl)
+  const blob=await res.blob()
+  $('view').value='Face-on';$('type').value='Driver'
+  await choose(new File([blob],sampleUrl,{type:blob.type}),true)
+ }catch{txt('error','Could not open the sample. Choose a video from your device.')}
+})
+async function choose(blob,test=false){
+ const id=++job
+ clearPreview();file=blob;previewUrl=URL.createObjectURL(file)
+ txt('error','');txt('filename',blob.name)
+ show('drop',false);show('review');show('try',false)
+ try{
+  await load(src,previewUrl)
+  if(id!==job)return
+  if(!Number.isFinite(src.duration)||src.duration<.6||!src.videoWidth)throw Error('Choose a clip with a known duration of at least 0.6 seconds.')
+  $('start').value=0;$('end').value=Math.min(12,src.duration).toFixed(3)
+  $('start').max=$('end').max=src.duration
+  $('analyze').disabled=false
+  if(test)analyze()
+ }catch(e){if(id===job){txt('error',e.message);clearPreview();show('try')}}
+}
+for(const k of ['start','end'])$(k).onchange=()=>{src.pause();src.currentTime=clamp(+$(k).value,0,src.duration)}
+window.addEventListener('dragover',e=>{
+ if(!e.dataTransfer.types.includes('Files'))return
+ e.preventDefault();if(!document.querySelector('dialog[open]'))show('veil')
+})
+window.addEventListener('dragleave',e=>{if(!e.relatedTarget)show('veil',false)})
+window.addEventListener('drop',e=>{
+ e.preventDefault();show('veil',false)
+ if(!e.dataTransfer.files.length||$('popup').open||!$('busy').hidden&&dial.open)return
+ if(!dial.open)promptUpload()
+ choose(e.dataTransfer.files[0])
+})
+let vision
+async function model(){
+ const {FilesetResolver,PoseLandmarker}=await import('./vendor/vision_bundle.mjs')
+ vision??=await FilesetResolver.forVisionTasks(new URL('vendor/wasm',location.href).href)
+ return PoseLandmarker.createFromOptions(vision,{baseOptions:{modelAssetPath:new URL('vendor/pose.task',location.href).href,delegate:'CPU'},runningMode:'VIDEO',numPoses:1,minPoseDetectionConfidence:.38,minPosePresenceConfidence:.4,minTrackingConfidence:.45})
+}
+on('analyze',analyze)
+async function analyze(){
+ const start=+$('start').value,end=Math.min(+$('end').value,src.duration),len=end-start
+ if(start<0||!Number.isFinite(len)||len<.599||len>12.001||!$('start').value||!$('end').value)return txt('error','Choose a range of 0.6 to 12 seconds within this video.')
+ src.pause()
+ const id=++job
+ busy(true);txt('status','Loading pose tracking…');$('busy').querySelector('progress').value=1
+ const input=document.createElement('canvas'),scale=Math.min(1,768/Math.max(src.videoWidth,src.videoHeight))
+ const w=input.width=Math.round(src.videoWidth*scale),h=input.height=Math.round(src.videoHeight*scale)
+ const ctx=input.getContext('2d',{alpha:false}),frames=[]
+ const count=clamp(Math.ceil(len*40),24,280)
+ let tracker
+ try{
+  try{tracker=await model()}catch(e){console.error(e);throw Error('Pose tracking couldn’t load. Check your connection, allow hardware acceleration and try a recent Chrome, Edge or Safari.')}
+  for(let j=0;j<count;j++){
+   if(id!==job)return
+   const t=start+len*j/count
+   await seek(src,t)
+   if(id!==job)return
+   ctx.drawImage(src,0,0,w,h)
+   const marks=tracker.detectForVideo(input,Math.round((t-start)*1000)).landmarks[0]
+   const p=marks?.slice(0,29).map(l=>[l.x*w,l.y*h,l.visibility])||null
+   frames.push({t,p})
+   if(j%3===0){
+    const pct=Math.round(100*(j+1)/count)
+    txt('status','Tracking your swing · '+pct+'%');$('busy').querySelector('progress').value=pct
+    await new Promise(r=>setTimeout(r,0))
+   }
+  }
+  if(id!==job)return
+  const marks=findPhases(frames)
+  txt('status','Building your breakdown…')
+  await openSwing({file,frames,marks,original:marks.slice(),start,end,w,h,club:$('type').value,view:$('view').value})
+  if(id===job)dial.close()
+ }catch(e){if(id===job){busy(false);txt('error',e.message||'Unable to analyze this swing. Try another clip.')}}finally{tracker?.close()}
+}
+function db(action,key){
+ return new Promise((resolve,reject)=>{
+  const req=indexedDB.open('swingline',1)
+  req.onupgradeneeded=()=>req.result.createObjectStore('swings',{keyPath:'key'})
+  req.onerror=()=>reject(req.error)
+  req.onsuccess=()=>{
+   const db=req.result,tx=db.transaction('swings',action==='getAll'?'readonly':'readwrite'),store=tx.objectStore('swings')
+   const out=action==='getAll'?store.getAll():store[action](key)
+   tx.oncomplete=()=>{db.close();resolve(out.result)}
+   tx.onabort=tx.onerror=()=>{db.close();reject(tx.error)}
+  }
+ })
+}
+on('save',async()=>{
+ if(!data?.file)return
+ const local=data
+ $('save').disabled=true
+ try{
+  const key=savedKey||Date.now()
+  await db('put',{...local,key})
+  if(local===data){data.key=savedKey=key;txt('tag','Saved swing');$('save').innerHTML=icon('save')+'Update swing'}
+  toast('Swing saved in this browser.')
+ }catch{toast('Could not save. Check available browser storage.')}finally{$('save').disabled=false}
+})
+async function library(){
+ v.pause();show('workspace',false);show('saved');$('analyzer').classList.remove('active');$('library').classList.add('active')
+ const list=$('list');list.replaceChildren()
+ try{
+  const items=(await db('getAll')).reverse()
+  if(!items.length)list.innerHTML='<section class="panel"><div><h3>No saved swings yet</h3><p>Upload a clip and choose Save swing after the analysis.</p></div></section>'
+  for(const item of items){
+   const row=document.createElement('div');row.className='panel'
+   row.innerHTML='<img alt=""><div><strong></strong><p></p></div><button>Review</button><button class="plain">Delete</button>'
+   if(item.thumbs)row.firstChild.src=item.thumbs[2];else row.firstChild.hidden=true
+   row.querySelector('strong').textContent=item.file.name
+   row.querySelector('p').textContent=[item.club,item.view,metrics(item).values[0][1]+' tempo',new Date(item.key).toLocaleDateString()].join(' · ')
+   row.querySelector('button').onclick=()=>openSwing(item).catch(e=>toast(e.message))
+   row.lastChild.onclick=()=>{
+    popup('Delete saved swing?','<p>This removes the clip and report from this browser. Your original video file is unchanged.</p><br><button id="confirm">Delete saved copy</button>')
+    on('confirm',async()=>{
+     $('popup').close()
+     try{await db('delete',item.key);if(item.key===savedKey){savedKey=null;delete data.key;txt('tag','Your swing');$('save').innerHTML=icon('save')+'Save swing'}library()}catch{toast('Could not remove the saved copy.')}
+    })
+   }
+   list.append(row)
+  }
+ }catch{list.textContent='Local storage is unavailable. Allow site storage in your browser.'}
+}
+on('library',library)
+show('try')
+dial.addEventListener('close',()=>show('try'))
+try{
+ const frames=await (await fetch('sample.json')).json()
+ sample={frames,demo:true,original:[21,30,43,51,59],start:0,end:2.8028,w:684,h:414,club:'Driver',view:'Face-on'}
+ await demo()
+}catch{toast('The example did not load. Use Upload swing to start.')}

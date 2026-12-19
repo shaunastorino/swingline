@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Swingline · Golf swing analyzer</title>
+<link rel="stylesheet" href="style.css">
+<link rel="icon" href="logo.svg">
+</head>
+<body>
+<header><div class="wrap nav"><a class="brand" href="./"><img src="logo.svg" width="41" height="40" alt="">Swingline</a>
+<nav><button id="analyzer" class="active">Analyzer</button><button id="library">Saved swings</button></nav>
+<button id="help" class="plain"><i data-i="camera"></i>Filming guide</button></div></header>
+<main class="wrap">
+<section id="workspace">
+<div class="heading"><div><div class="title"><h1>Swing breakdown</h1><span id="tag">Sample swing</span></div>
+<div class="meta"><span id="club">Driver</span><b>·</b><span id="angle">Face-on</span><b>·</b><span id="duration">2.80 s</span></div></div>
+<div class="actions"><button id="save" hidden><i data-i="save"></i>Save swing</button><button class="primary" id="upload"><i data-i="upload"></i>Upload swing</button></div></div>
+<div class="grid">
+<div class="left">
+<div class="panel player">
+<div id="screen">
+<video id="movie" playsinline muted preload="auto" poster="preview.jpg"></video><canvas id="overlay"></canvas>
+<div id="phase">Top of backswing</div>
+<div class="controls">
+<input aria-label="Swing timeline" id="time" type="range" min="0" max="2.8" step="0.001" value="1.43">
+<div class="toolbar"><button aria-label="Play" id="play"><i data-i="play"></i></button>
+<button aria-label="Previous sample" id="prev"><i data-i="prev"></i></button><button aria-label="Next sample" id="next"><i data-i="next"></i></button>
+<span class="clock"><span id="now">1.43</span> / <span id="total">2.80</span> s</span>
+<select id="speed" aria-label="Playback speed"><option value=".25">0.25×</option><option value=".5" selected>0.5×</option><option value="1">1×</option><option value="1.5">1.5×</option></select>
+<button id="full" aria-label="Expand video"><i data-i="expand"></i></button></div></div>
+</div>
+<div class="switches"><label><input type="checkbox" id="pose" checked>Body tracking</label><label><input type="checkbox" id="trail" checked>Hand path</label><label><input type="checkbox" id="guide">Guides</label></div>
+</div>
+<div class="between key"><h2>Key positions</h2><button class="plain" id="edit"><i data-i="edit"></i>Edit markers</button></div>
+<div id="thumbs"></div>
+<section class="panel observation"><div class="between"><h3 id="frameName"></h3><span id="frameTime"></span></div><p id="frameNote"></p></section>
+<div class="panel" id="editor" hidden><b>Adjust a position</b><p>Choose a marker, move the timeline to the correct frame, then set it. Keep the markers in swing order.</p>
+<div class="actions"><select id="marker" aria-label="Marker"></select><button id="set" class="primary">Set marker</button><button id="reset">Reset</button></div></div>
+</div>
+<aside>
+<section class="panel metrics"><div class="between"><h2><i data-i="activity"></i>Swing metrics</h2><button class="icon" aria-label="About these metrics" id="info"><i data-i="info"></i></button></div>
+<div id="numbers"></div></section>
+<section class="panel coach"><h2><i data-i="focus"></i>Coach’s note</h2><h3 id="tip"></h3><p id="detail"></p><details id="practice"><summary><i data-i="flag"></i>Practice drill<i data-i="down"></i></summary><p id="drill"></p></details></section>
+<div id="local"><i data-i="lock"></i>Your videos stay on this device.</div>
+</aside></div>
+<div class="foot"><button class="plain" id="print"><i data-i="export"></i>Print or save report</button><button id="sample" class="plain" hidden>View sample swing</button><button class="plain" id="about">About Swingline</button></div>
+</section>
+<section id="saved" hidden><div class="heading"><h1>Saved swings</h1><button class="primary" id="again"><i data-i="upload"></i>Upload swing</button></div>
+<p>Clips and analysis saved in this browser. Clearing site data removes them.</p><div id="list"></div></section>
+</main>
+<dialog id="importer"><div class="between"><h2>Upload swing</h2><button class="icon close" aria-label="Close"><i data-i="x"></i></button></div>
+<div id="form">
+<input id="file" hidden type="file" accept="video/*,.mp4,.mov,.webm,.m4v">
+<button id="drop"><i data-i="upload"></i><strong>Choose a video or drop it here</strong><span>MP4, MOV or WebM · One full swing</span></button>
+<div id="review" hidden><video id="source" playsinline muted controls preload="auto"></video><div class="between"><strong id="filename"></strong><button class="plain" id="replace">Replace</button></div>
+<div class="pair"><label>Start (s)<input type="number" id="start" min="0" step=".01"></label><label>End (s)<input type="number" id="end" min="0" step=".01"></label></div>
+<small>Select 0.6–12 seconds, from setup through follow-through.</small></div>
+<div class="pair"><label>Club<select id="type"><option>Driver</option><option>Fairway wood</option><option>Hybrid</option><option>Iron</option><option>Wedge</option></select></label>
+<label>Camera angle<select id="view"><option>Face-on</option><option>Down the line</option></select></label></div>
+<p class="fine">Keep your full body in view. Only the selected time range is analyzed. The video stays in your browser.</p>
+<button class="primary" id="analyze" disabled><i data-i="activity"></i>Analyze swing</button>
+<button class="plain" id="try">Try with the sample video</button>
+</div>
+<div id="busy" hidden><i data-i="activity"></i><h3 id="status" aria-live="polite"></h3><progress max="100" value="0"></progress><p>Keep this tab open while your device tracks the swing.</p><button class="close">Cancel</button></div>
+<p id="error" role="alert"></p></dialog>
+<dialog id="popup"><div class="between"><h2 id="popTitle"></h2><button class="icon close" aria-label="Close"><i data-i="x"></i></button></div><div id="content"></div></dialog>
+<div id="toast" role="status" hidden></div><div id="veil" hidden>Drop a swing video</div>
+<script type="module" src="app.mjs"></script></body></html>
