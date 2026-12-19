@@ -1,3 +1,4 @@
+import {geometry,inspect} from './impact.mjs'
 import {findPhases,metrics,observations,names,hand,mid,good} from './engine.mjs?v=2'
 import {icon} from './icons.mjs'
 const $=id=>document.getElementById(id), on=(id,fn)=>$(id).onclick=fn, show=(id,visible=true)=>$(id).hidden=!visible, txt=(id,s)=>$(id).textContent=s
@@ -14,8 +15,8 @@ on('info',()=>popup('Reading your swing',`
  <p><b>In range and Review</b><br>Swingline uses broad practice guides of 2.35–3.8 for tempo, up to 6% of setup height for head or hip movement at the marked positions, and up to 10° for forward tilt change. These are prompts to inspect the video. They are not tour averages or scores.</p>
  <p><b>Reference</b><br>Compare these readings with your best strikes from the same camera position and club. There is no fixed target. Left and right refer to the screen. Down the line, the direction toward the ball is estimated from your wrists at address.</p>
  <p><b>Reading the traces</b><br>Each line tracks one change over its own time interval and scale. The dashed line is the starting position. The dot marks the end. An upward trace means rightward, higher or greater tilt. Values use a three-sample median where possible.</p>
- <p><b>Verify</b><br>Gaps, unclear landmarks or too few downswing samples can distort the result. Use Edit markers to check the wrist-based estimate of impact. Body rotation, camera movement and occlusion affect 2D estimates. The camera cannot measure foot pressure, ball flight or clubface angle.</p>`))
-on('about',()=>popup('About Swingline','<p>Video frames are processed in this browser with <a href="vendor/LICENSE.txt">MediaPipe Pose Landmarker Lite</a>. Swingline estimates swing positions from your wrist path and applies simple coaching rules. These are practice suggestions, not a professional assessment.</p><p>The app does not measure ball flight, club speed or precise face angle. Verify the key frames before comparing swings.</p><p>Save swing stores a copy of the original video and analysis only in this browser. Use Saved swings to delete copies.</p><p>Sample video by <a href="https://www.pexels.com/video/5200681/" target="_blank" rel="noopener">Luke Yanko on Pexels</a>, cropped and trimmed. Sample markers were reviewed by hand. <a href="vendor/font-license.txt">DM Sans</a>.</p>'))
+ <p><b>Verify</b><br>Gaps, unclear landmarks or too few downswing samples can distort the result. A marked ball lets us check for a lasting change near the wrist estimate. Confidence describes the visual evidence, not an exact contact time. The scan checks a full-resolution crop up to 240 times per second of playback. Fast motion can fall between frames. Use Edit markers to correct it. Body rotation, camera movement and occlusion affect 2D estimates. The camera cannot measure foot pressure, ball flight or clubface angle.</p>`))
+on('about',()=>popup('About Swingline','<p>Video frames are processed in this browser with <a href="vendor/LICENSE.txt">MediaPipe Pose Landmarker Lite</a>. Swingline estimates swing positions from your wrist path and optional ball mark, then applies simple coaching rules. These are practice suggestions, not a professional assessment.</p><p>The app does not measure ball flight, club speed or precise face angle. Verify the key frames before comparing swings.</p><p>Save swing stores a copy of the original video and analysis only in this browser. Use Saved swings to delete copies.</p><p>Sample video by <a href="https://www.pexels.com/video/5200681/" target="_blank" rel="noopener">Luke Yanko on Pexels</a>, cropped and trimmed. Sample markers were reviewed by hand. <a href="vendor/font-license.txt">DM Sans</a>.</p>'))
 let closedForPrint=[]
 window.addEventListener('beforeprint',()=>{
  v.pause()
@@ -55,6 +56,11 @@ function draw(){
  Array.from($('thumbs').children).forEach((el,j)=>el.setAttribute('aria-pressed',String(j===current)))
  c.clearRect(0,0,canvas.width,canvas.height)
  const u=Math.min(w,h)/410
+ if(data.ball && Math.abs(t-at(marks[3]))<.32){
+  c.beginPath()
+  c.arc(data.ball.x*w,data.ball.y*h,9*u,0,Math.PI*2)
+  c.lineWidth=1.7*u;c.strokeStyle='#ffdc6d';c.stroke()
+ }
  c.lineJoin=c.lineCap='round';c.shadowColor='#00100899';c.shadowBlur=3*u
  const lines=(path,color,width)=>{
   c.strokeStyle=color;c.lineWidth=width*u;c.beginPath()
@@ -130,7 +136,31 @@ function trace(series){
 function tone(status){
  return status==='In range'?'ok':status==='Reference'?'neutral':'review'
 }
+function reviewImpact(){
+ const {impact,demo,marks,original,start}=data
+ const manual=marks[3]!==original[3]
+ const ball=impact?.method==='ball'&&!manual
+ const label=manual?'Manual':demo?'Reviewed sample':ball?'Ball departure':'Wrist estimate'
+ const timing=(at(marks[3])-start).toFixed(3)+' s'
+ txt('impactTitle','Impact · '+timing)
+ txt('impactNote',label+(manual||demo?'': ' · '+(impact?.confidence||'Low')+' confidence')+'. '+
+  (manual?'You set this marker. Reset restores the original estimate.':
+   demo?'Try the sample from Upload swing to run ball detection.':
+   (impact?.reason||'No ball was marked. Check the contact frame.')+
+   (ball?' Contact likely occurred between these frames.':' Use Edit markers to adjust impact.')))
+ show('pairShots',ball)
+ if(ball){
+  for(const [key,t] of [['before',impact.previous],['after',impact.t]]){
+   const btn=$(key)
+   btn.querySelector('img').src=impact[key]
+   btn.querySelector('span').textContent=(key==='before'?'Before':'Departure')+' · '+(t-start).toFixed(3)+' s'
+   btn.onclick=()=>{go(t);$('screen').scrollIntoView({block:'nearest'})}
+  }
+ }
+}
+on('jumpImpact',()=>{$('marker').selectedIndex=3;go(at(data.marks[3]));$('screen').scrollIntoView({block:'nearest'})})
 function numbers(){
+ reviewImpact()
  const report=metrics(data), {tempo,rows,tip,detail,drill,positive}=report
  data.notes=observations(data,report)
  const {back,down}=tempo
@@ -239,7 +269,60 @@ on('analyzer',workspace)
 function demo(){return openSwing({...sample,marks:sample.original.slice()}).catch(e=>toast(e.message))}
 on('sample',demo)
 function busy(b){show('busy',b);show('form',!b);txt('error','')}
+let ball=null, pendingPoint, crop
+const selector=$('ballImage')
+const hint='Optional · Mark the ball before the swing for a closer impact check. Otherwise timing uses your wrists.'
+function leavePicker(){
+ show('picker',false);show('pickBall');show('clearBall',!!ball)
+ $('analyze').disabled=!file
+ txt('pickBall',ball?'Move mark':'Mark ball')
+ txt('ballHint',ball?'Ball marked. Keep the camera still from setup through impact.':hint)
+}
+function paintPicker(){
+ const {x,y,w,h}=crop
+ selector.width=Math.min(w,1600)
+ selector.height=Math.round(selector.width*h/w)
+ const ctx=selector.getContext('2d')
+ ctx.drawImage(src,x,y,w,h,0,0,selector.width,selector.height)
+ if(!pendingPoint)return
+ const px=(pendingPoint.x*src.videoWidth-x)*selector.width/w
+ const py=(pendingPoint.y*src.videoHeight-y)*selector.height/h
+ const r=Math.max(4,selector.width*.04)
+ ctx.beginPath();ctx.arc(px,py,r,0,Math.PI*2)
+ ctx.moveTo(px-2*r,py);ctx.lineTo(px-r*.4,py);ctx.moveTo(px+r*.4,py);ctx.lineTo(px+2*r,py)
+ ctx.moveTo(px,py-2*r);ctx.lineTo(px,py-r*.4);ctx.moveTo(px,py+r*.4);ctx.lineTo(px,py+2*r)
+ ctx.lineWidth=r*.16;ctx.strokeStyle='#102822';ctx.stroke()
+ ctx.lineWidth=r*.08;ctx.strokeStyle='#ffe56a';ctx.stroke()
+}
+on('pickBall',()=>{
+ if(src.readyState<2||src.seeking)return txt('ballHint','Wait for the preview to load, then mark the ball.')
+ src.pause();pendingPoint=null
+ crop={x:0,y:0,w:src.videoWidth,h:src.videoHeight}
+ show('picker');show('pickBall',false);show('clearBall',false)
+ $('analyze').disabled=true;$('useBall').disabled=true
+ txt('ballHint','Tap the stationary ball in the image below to zoom in.')
+ paintPicker();$('picker').scrollIntoView({block:'nearest'})
+})
+on('ballImage',e=>{
+ const rect=selector.getBoundingClientRect()
+ const x=crop.x+(e.clientX-rect.left)*crop.w/rect.width
+ const y=crop.y+(e.clientY-rect.top)*crop.h/rect.height
+ if(!pendingPoint){
+  const w=Math.round(src.videoWidth*.22),h=Math.round(src.videoHeight*.22)
+  crop={x:clamp(x-w/2,0,src.videoWidth-w),y:clamp(y-h/2,0,src.videoHeight-h),w,h}
+  txt('ballHint','Tap again to center the ring on the ball, then choose Use position.')
+ }
+ pendingPoint={x:x/src.videoWidth,y:y/src.videoHeight}
+ $('useBall').disabled=false
+ paintPicker()
+})
+on('useBall',()=>{ball=pendingPoint;leavePicker()})
+on('backBall',leavePicker)
+on('clearBall',()=>{ball=null;leavePicker()})
+src.onplay=()=>{if(!$('picker').hidden)src.pause()}
+src.onseeking=()=>{if(!$('picker').hidden)leavePicker()}
 function clearPreview(){
+ ball=null;leavePicker()
  src.pause();src.removeAttribute('src');src.load()
  if(previewUrl)URL.revokeObjectURL(previewUrl)
  previewUrl=null;file=null;show('review',false);show('drop');$('analyze').disabled=true;$('file').value=''
@@ -269,7 +352,10 @@ async function choose(blob,test=false){
   $('start').value=0;$('end').value=Math.min(12,src.duration).toFixed(3)
   $('start').max=$('end').max=src.duration
   $('analyze').disabled=false
-  if(test)analyze()
+  if(test){
+   ball={x:346/684,y:368/414}
+   analyze()
+  }
  }catch(e){if(id===job){txt('error',e.message);clearPreview();show('try')}}
 }
 for(const k of ['start','end'])$(k).onchange=()=>{src.pause();src.currentTime=clamp(+$(k).value,0,src.duration)}
@@ -321,8 +407,46 @@ async function analyze(){
   }
   if(id!==job)return
   const marks=findPhases(frames)
+  let impact
+  if(ball){
+   txt('status','Checking ball departure…')
+   const [a,,top,hit,finish]=marks
+   const base=frames[a].p,ankle=mid(base,27,28)
+   const height=Math.hypot(ankle[0]-base[0][0],ankle[1]-base[0][1])*src.videoHeight/h
+   const box=geometry(src.videoWidth,src.videoHeight,ball,height)
+   try{
+    if(!Number.isFinite(height)||height<50)throw Error('Scale unavailable')
+    impact=await inspect(src,box,frames[hit].t,frames[top].t,frames[finish].t,seek,()=>id===job)
+    if(id!==job)return
+    if(impact.method==='ball'){
+     const {side,x,y}=box
+     const patch=document.createElement('canvas')
+     patch.width=patch.height=side
+     for(const [key,t] of [['before',impact.previous],['after',impact.t]]){
+      await seek(src,t)
+      if(id!==job)return
+      patch.getContext('2d').drawImage(src,x,y,side,side,0,0,side,side)
+      impact[key]=patch.toDataURL('image/jpeg',.93)
+     }
+     // Replace only the nearest sample. Preserve the original sampling
+     // density for the pose filters and remeasure the actual chosen image.
+     let k=hit
+     for(let j=top+1;j<finish;j++)
+      if(Math.abs(frames[j].t-impact.t)<Math.abs(frames[k].t-impact.t))k=j
+     ctx.drawImage(src,0,0,w,h)
+     const pts=tracker.detectForVideo(input,Math.ceil(len*1000)+1000).landmarks[0]
+     const p=pts?.slice(0,29).map(l=>[l.x*w,l.y*h,l.visibility])
+     if(!good(p))throw Error('Unclear pose at contact')
+     frames[k]={t:impact.t,p}
+     marks[3]=k
+    }
+   }catch{
+    if(id!==job)return
+    impact={method:'wrist',confidence:'Low',reason:'The close-up or impact pose was unclear.'}
+   }
+  }
   txt('status','Building your breakdown…')
-  await openSwing({file,frames,marks,original:marks.slice(),start,end,w,h,club:$('type').value,view:$('view').value})
+  await openSwing({file,impact,ball,frames,marks,original:marks.slice(),start,end,w,h,club:$('type').value,view:$('view').value})
   if(id===job)dial.close()
  }catch(e){if(id===job){busy(false);txt('error',e.message||'Unable to analyze this swing. Try another clip.')}}finally{tracker?.close()}
 }

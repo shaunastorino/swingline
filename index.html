@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Swingline · Golf swing analyzer</title>
-<link rel="stylesheet" href="style.css?v=2">
+<link rel="stylesheet" href="style.css?v=3">
 <link rel="icon" href="logo.svg">
 </head>
 <body>
@@ -33,6 +33,14 @@
 </div>
 <div class="between key"><h2>Key positions</h2><button class="plain" id="edit"><i data-i="edit"></i>Edit markers</button></div>
 <div id="thumbs"></div>
+<section id="impactReview">
+<div class="between"><h3 id="impactTitle">Impact</h3><button class="plain" id="jumpImpact">View impact</button></div>
+<p id="impactNote"></p>
+<div id="pairShots" hidden>
+<button id="before"><img alt="Ball area before departure"><span>Before</span></button>
+<button id="after"><img alt="Ball area at estimated impact"><span>Departure</span></button>
+</div>
+</section>
 <section class="panel observation"><div class="between"><h3 id="frameName"></h3><span id="frameTime"></span></div><p id="frameNote"></p></section>
 <div class="panel" id="editor" hidden><b>Adjust a position</b><p>Choose a marker, move the timeline to the correct frame, then set it. Keep the markers in swing order.</p>
 <div class="actions"><select id="marker" aria-label="Marker"></select><button id="set" class="primary">Set marker</button><button id="reset">Reset</button></div></div>
@@ -62,6 +70,13 @@
 <input id="file" hidden type="file" accept="video/*,.mp4,.mov,.webm,.m4v">
 <button id="drop"><i data-i="upload"></i><strong>Choose a video or drop it here</strong><span>MP4, MOV or WebM · One full swing</span></button>
 <div id="review" hidden><video id="source" playsinline muted controls preload="auto"></video><div class="between"><strong id="filename"></strong><button class="plain" id="replace">Replace</button></div>
+<div id="ballTools">
+<div class="between"><button id="pickBall">Mark ball</button><button class="plain" id="clearBall" hidden>Clear mark</button></div>
+<small id="ballHint" role="status">Optional · Mark the ball before the swing for a closer impact check. Otherwise timing uses your wrists.</small>
+<div id="picker" hidden>
+<canvas id="ballImage" role="img" aria-label="Select the center of the stationary ball"></canvas>
+<div class="between"><button id="backBall" class="plain">Cancel</button><button id="useBall" class="primary" disabled>Use position</button></div>
+</div></div>
 <div class="pair"><label>Start (s)<input type="number" id="start" min="0" step=".01"></label><label>End (s)<input type="number" id="end" min="0" step=".01"></label></div>
 <small>Select 0.6–12 seconds, from setup through follow-through.</small></div>
 <div class="pair"><label>Club<select id="type"><option>Driver</option><option>Fairway wood</option><option>Hybrid</option><option>Iron</option><option>Wedge</option></select></label>
@@ -74,4 +89,4 @@
 <p id="error" role="alert"></p></dialog>
 <dialog id="popup"><div class="between"><h2 id="popTitle"></h2><button class="icon close" aria-label="Close"><i data-i="x"></i></button></div><div id="content"></div></dialog>
 <div id="toast" role="status" hidden></div><div id="veil" hidden>Drop a swing video</div>
-<script type="module" src="app.mjs?v=2"></script></body></html>
+<script type="module" src="app.mjs?v=3"></script></body></html>
