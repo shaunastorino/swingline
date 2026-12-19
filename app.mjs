@@ -1,4 +1,4 @@
-import {findPhases,metrics,observations,names,hand,mid,good} from './engine.mjs'
+import {findPhases,metrics,observations,names,hand,mid,good} from './engine.mjs?v=2'
 import {icon} from './icons.mjs'
 const $=id=>document.getElementById(id), on=(id,fn)=>$(id).onclick=fn, show=(id,visible=true)=>$(id).hidden=!visible, txt=(id,s)=>$(id).textContent=s
 const v=$('movie'),src=$('source'),canvas=$('overlay'),c=canvas.getContext('2d'),dial=$('importer')
@@ -9,9 +9,21 @@ function toast(s){txt('toast',s);show('toast');clearTimeout(timer);timer=setTime
 function popup(title,html){v.pause();txt('popTitle',title);$('content').innerHTML=html;$('popup').showModal()}
 document.querySelectorAll('.close').forEach(btn=>btn.onclick=()=>btn.closest('dialog').close())
 on('help',()=>popup('Filming guide','<p><b>Face-on</b><br>Place the phone at hand height, facing your chest and perpendicular to the target line. Use this view to check lateral sway.</p><p><b>Down the line</b><br>Position the phone behind your hands, pointing parallel to the target line. Use this view for posture and hip depth.</p><p><b>Capture one full swing</b><br>Keep your feet, head, hands and club in view. Use a stable camera, good light and a clear background. Include a short pause before takeaway and hold your finish.</p><p>Use standard-speed footage for time measurements. On slow-motion clips the times reflect video playback. H.264 MP4 works best.</p>'))
-on('info',()=>popup('Reading your metrics','<p><b>Tempo</b><br>Backswing duration divided by downswing duration. We time address to the top, then the top to estimated impact, using the clip’s playback clock.</p><p><b>Position changes</b><br>Movement is relative to the nose-to-ankle distance at setup. Face-on shows sideways nose and hip movement from address to the top. Down the line shows vertical nose movement to the top, plus horizontal hip movement and torso tilt change to impact.</p><p><b>Check the markers</b><br>We estimate impact from the return of your hands near setup height, without detecting ball contact. Edit markers to correct timing. Guides show your setup nose and hip positions.</p><p>This is a 2D estimate. Camera motion, body rotation and occlusion can change the numbers. Compare clips taken from the same position.</p>'))
+on('info',()=>popup('Reading your swing',`
+ <p><b>Tempo</b><br>Address to top divided by top to estimated impact. The green section is the backswing. The thin mark shows a 3:1 split, a <a href="https://www8.garmin.com/manuals/webhelp/truswing/EN-GB/GUID-CC3A61DE-E455-4192-9DA6-C8B0B4EC4A07.html" target="_blank" rel="noopener">full-swing reference</a>. Slow motion stretches the times.</p>
+ <p><b>In range and Review</b><br>Swingline uses broad practice guides of 2.35–3.8 for tempo, up to 6% of setup height for head or hip movement at the marked positions, and up to 10° for forward tilt change. These are prompts to inspect the video. They are not tour averages or scores.</p>
+ <p><b>Reference</b><br>Compare these readings with your best strikes from the same camera position and club. There is no fixed target. Left and right refer to the screen. Down the line, the direction toward the ball is estimated from your wrists at address.</p>
+ <p><b>Reading the traces</b><br>Each line tracks one change over its own time interval and scale. The dashed line is the starting position. The dot marks the end. An upward trace means rightward, higher or greater tilt. Values use a three-sample median where possible.</p>
+ <p><b>Verify</b><br>Gaps, unclear landmarks or too few downswing samples can distort the result. Use Edit markers to check the wrist-based estimate of impact. Body rotation, camera movement and occlusion affect 2D estimates. The camera cannot measure foot pressure, ball flight or clubface angle.</p>`))
 on('about',()=>popup('About Swingline','<p>Video frames are processed in this browser with <a href="vendor/LICENSE.txt">MediaPipe Pose Landmarker Lite</a>. Swingline estimates swing positions from your wrist path and applies simple coaching rules. These are practice suggestions, not a professional assessment.</p><p>The app does not measure ball flight, club speed or precise face angle. Verify the key frames before comparing swings.</p><p>Save swing stores a copy of the original video and analysis only in this browser. Use Saved swings to delete copies.</p><p>Sample video by <a href="https://www.pexels.com/video/5200681/" target="_blank" rel="noopener">Luke Yanko on Pexels</a>, cropped and trimmed. Sample markers were reviewed by hand. <a href="vendor/font-license.txt">DM Sans</a>.</p>'))
-on('print',()=>{v.pause();$('practice').open=true;window.print()})
+let closedForPrint=[]
+window.addEventListener('beforeprint',()=>{
+ v.pause()
+ closedForPrint=[...document.querySelectorAll('aside details:not([open])')]
+ closedForPrint.forEach(el=>el.open=true)
+})
+window.addEventListener('afterprint',()=>closedForPrint.forEach(el=>el.open=false))
+on('print',()=>window.print())
 function wait(el,event,ms=15000){
  return new Promise((resolve,reject)=>{
   const ok=()=>finish(true),bad=()=>finish(false),t=setTimeout(bad,ms)
@@ -40,7 +52,7 @@ function draw(){
   txt('frameNote',data.notes[current])
  }
  txt('phase',Math.abs(at(marks[current])-t)<.046?phases[current]:t<at(marks[0])?'Setup':t<at(marks[2])?'Backswing':t<at(marks[3])?'Downswing':'Follow-through')
- Array.from($('thumbs').children).forEach((el,j)=>el.classList.toggle('selected',j===current))
+ Array.from($('thumbs').children).forEach((el,j)=>el.setAttribute('aria-pressed',String(j===current)))
  c.clearRect(0,0,canvas.width,canvas.height)
  const u=Math.min(w,h)/410
  c.lineJoin=c.lineCap='round';c.shadowColor='#00100899';c.shadowBlur=3*u
@@ -50,23 +62,25 @@ function draw(){
  }
  const dot=(pt,r,color)=>{c.beginPath();c.arc(pt[0],pt[1],r*u,0,Math.PI*2);c.fillStyle=color;c.fill()}
  if($('guide').checked){
-  const base=frames[marks[0]].p,hip=mid(base,23,24)
+  const base=frames[marks[0]].p,hip=mid(base,23,24),chest=mid(base,11,12)
   c.setLineDash([6*u,5*u])
   for(const [x,y] of [base[0],hip]){
    lines([[0,y],[w,y]],'#8dd7ff',1.4);lines([[x,0],[x,h]],'#8dd7ff',1.4)
   }
+  lines([hip,chest],'#8dd7ff',2)
+  lines([[0,hand(base)[1]],[w,hand(base)[1]]],'#ffdc6d',1.4)
   c.setLineDash([])
  }
  if($('pose').checked&&good(p)){
   const pairs=[[11,12],[12,24],[23,24],[11,23],[11,13],[13,15],[12,14],[14,16],[23,25],[25,27],[24,26],[26,28]]
   for(const [a,b] of pairs)if(Math.min(p[a][2],p[b][2])>.25)lines([p[a],p[b]],'#eafff7ed',1.85)
-  for(const k of [0,11,12,13,14,15,16,23,24,25,26,27,28])if(p[k][2]>.25){dot(p[k],3.6,'#09221c');dot(p[k],2.6,'#c0ff67')}
+  for(const k of [0,11,12,13,14,15,16,23,24,25,26,27,28])if(p[k][2]>.25){dot(p[k],3.6,'#09221c');dot(p[k],2.6,'#fff1af')}
  }
  if($('trail').checked){
   const path=frames.slice(marks[0],Math.min(i,marks[4])+1).filter(f=>good(f.p)).map(f=>hand(f.p))
   if(path.length){
-   lines(path,'#142a1188',4);lines(path,'#c2ff4c',2.6)
-   dot(path.at(-1),4.4,'#c2ff4c')
+   lines(path,'#142a1188',4);lines(path,'#ffdc6d',2.6)
+   dot(path.at(-1),4.4,'#ffdc6d')
   }
  }
 }
@@ -97,15 +111,59 @@ on('full',async()=>{
 })
 window.addEventListener('keydown',e=>{
  if(e.key==='Escape'){$('screen').classList.remove('expanded');resize()}
- if(!data||$('workspace').hidden||document.querySelector('dialog[open]')||e.target.matches('button,input,select'))return
+ if(!data||$('workspace').hidden||document.querySelector('dialog[open]')||e.target.matches('button,input,select,summary'))return
  if(['ArrowRight','ArrowLeft',' '].includes(e.key)){e.preventDefault();if(e.key===' ')play();else step(e.key==='ArrowLeft'?-1:1)}
 })
+function trace(series){
+ if(!series.length)return '<span></span>'
+ const extent=Math.max(.5,...series.map(Math.abs))
+ const y=n=>(13-n/extent*10).toFixed(2)
+ let d=''
+ series.forEach((n,i)=>{
+  if(n!=null)d+=(series[i-1]==null?'M':'L')+(i*68/(series.length-1)+2).toFixed(2)+' '+y(n)
+ })
+ return `<svg aria-hidden="true" class="trace" viewBox="0 0 74 26" fill="none">
+  <path stroke="currentColor" opacity=".4" stroke-dasharray="2 3" d="M0 13H74"/>
+  <path stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" d="${d}"/>
+  <circle cx="70" cy="${y(series.at(-1))}" r="2.7" fill="currentColor"/></svg>`
+}
+function tone(status){
+ return status==='In range'?'ok':status==='Reference'?'neutral':'review'
+}
 function numbers(){
- data.notes=observations(data)
- const {values,tip,detail,drill}=metrics(data)
- const [tempo,b,d,...other]=values
- $('numbers').innerHTML='<div class="tempo">'+tempo[0]+'<strong>'+tempo[1]+'</strong></div><div class="bar"><i style="flex:'+parseFloat(b[1])+'"></i><i style="flex:'+parseFloat(d[1])+'"></i></div><div class="timepair">'+[b,d].map(a=>'<div><label>'+a[0]+'</label><b>'+a[1]+'</b></div>').join('')+'</div>'+other.map(([k,s],j)=>'<div class="row"><span>'+icon(['head','hip','tilt'][j])+k+'</span><strong>'+s+'</strong></div>').join('')
+ const report=metrics(data), {tempo,rows,tip,detail,drill,positive}=report
+ data.notes=observations(data,report)
+ const {back,down}=tempo
+ $('numbers').innerHTML=`
+  <div class="tempo"><strong>${tempo.value}</strong><span class="${tone(tempo.status)}">${tempo.status}</span></div>
+  <div class="bar"><i style="flex:${back}"></i><i style="flex:${down}"></i></div>
+  <div class="timepair"><span>Backswing <b>${back.toFixed(2)} s</b></span><span>Downswing <b>${down.toFixed(2)} s</b></span></div>
+  <p>${tempo.text}</p>`
+ txt('rangeNote',report.weak?'Check markers':'2D estimates')
+ $('readings').replaceChildren()
+ for(const row of rows){
+  const el=document.createElement('details')
+  const label=i=>row.id==='path'?(i===row.from?'Backswing':'Downswing'):names[data.marks.indexOf(i)]
+  const range=row.limit?'Practice guide: up to '+row.limit+row.unit+' change.':'Use a clean strike with the same club as your baseline.'
+  el.className='reading '+tone(row.status)
+  el.innerHTML=`<summary><span>${row.name}</span>${trace(row.series)}<strong>${row.value}</strong><span class="status">${row.status}</span>${icon('down')}</summary>
+   <div class="explain"><p>${row.detail}</p>
+   <small>${row.status==='Reference'||row.status==='In range'||row.status==='Review'?range:'Check tracking before comparing swings.'}</small>
+   <div class="jump"><button type="button">${label(row.from)}</button><span>→</span><button type="button">${label(row.to)}</button></div></div>`
+  el.querySelectorAll('button').forEach((button,j)=>{
+   const frame=j?row.to:row.from
+   button.setAttribute('aria-label','Show '+label(frame)+' for '+row.name)
+   button.onclick=()=>{
+    if(data.marks.includes(frame))$('marker').selectedIndex=data.marks.indexOf(frame)
+    $('guide').checked=true
+    go(at(frame))
+    $('screen').scrollIntoView({block:'nearest'})
+   }
+  })
+  $('readings').append(el)
+ }
  txt('tip',tip);txt('detail',detail);txt('drill',drill);$('practice').open=false
+ txt('positive',positive||'');show('positive',Boolean(positive)&&!report.weak)
 }
 async function makeThumbs(){
  const local=data,btns=[]
@@ -114,7 +172,7 @@ async function makeThumbs(){
  const cv=document.createElement('canvas');cv.width=300;cv.height=182
  names.forEach((name,j)=>{
   const b=document.createElement('button');b.className='thumb';const im=document.createElement('img');im.alt='';im.src=local.thumbs?.[j]||'data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs='
-  b.append(im,name);b.onclick=()=>{go(at(data.marks[j]));$('marker').selectedIndex=j}
+  const stamp=document.createElement('small');stamp.textContent=(at(local.marks[j])-local.start).toFixed(2)+' s';b.append(im,name,stamp);b.onclick=()=>{go(at(data.marks[j]));$('marker').selectedIndex=j}
   $('thumbs').append(b);btns.push(im)
  })
  draw()
@@ -303,7 +361,7 @@ async function library(){
    row.innerHTML='<img alt=""><div><strong></strong><p></p></div><button>Review</button><button class="plain">Delete</button>'
    if(item.thumbs)row.firstChild.src=item.thumbs[2];else row.firstChild.hidden=true
    row.querySelector('strong').textContent=item.file.name
-   row.querySelector('p').textContent=[item.club,item.view,metrics(item).values[0][1]+' tempo',new Date(item.key).toLocaleDateString()].join(' · ')
+   row.querySelector('p').textContent=[item.club,item.view,metrics(item).tempo.value+' tempo',new Date(item.key).toLocaleDateString()].join(' · ')
    row.querySelector('button').onclick=()=>openSwing(item).catch(e=>toast(e.message))
    row.lastChild.onclick=()=>{
     popup('Delete saved swing?','<p>This removes the clip and report from this browser. Your original video file is unchanged.</p><br><button id="confirm">Delete saved copy</button>')

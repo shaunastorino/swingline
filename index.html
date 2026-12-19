@@ -3,17 +3,17 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Swingline · Golf swing analyzer</title>
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=2">
 <link rel="icon" href="logo.svg">
 </head>
 <body>
 <header><div class="wrap nav"><a class="brand" href="./"><img src="logo.svg" width="41" height="40" alt="">Swingline</a>
 <nav><button id="analyzer" class="active">Analyzer</button><button id="library">Saved swings</button></nav>
-<button id="help" class="plain"><i data-i="camera"></i>Filming guide</button></div></header>
+<button id="help" class="plain" aria-label="Filming guide"><i data-i="camera"></i><span>Filming guide</span></button></div></header>
 <main class="wrap">
 <section id="workspace">
-<div class="heading"><div><div class="title"><h1>Swing breakdown</h1><span id="tag">Sample swing</span></div>
-<div class="meta"><span id="club">Driver</span><b>·</b><span id="angle">Face-on</span><b>·</b><span id="duration">2.80 s</span></div></div>
+<div class="heading"><div><div class="title"><h1>Swing analysis</h1></div>
+<div class="meta"><span id="tag">Sample swing</span><b>·</b><span id="club">Driver</span><b>·</b><span id="angle">Face-on</span><b>·</b><span id="duration">2.80 s</span></div></div>
 <div class="actions"><button id="save" hidden><i data-i="save"></i>Save swing</button><button class="primary" id="upload"><i data-i="upload"></i>Upload swing</button></div></div>
 <div class="grid">
 <div class="left">
@@ -38,9 +38,18 @@
 <div class="actions"><select id="marker" aria-label="Marker"></select><button id="set" class="primary">Set marker</button><button id="reset">Reset</button></div></div>
 </div>
 <aside>
-<section class="panel metrics"><div class="between"><h2><i data-i="activity"></i>Swing metrics</h2><button class="icon" aria-label="About these metrics" id="info"><i data-i="info"></i></button></div>
-<div id="numbers"></div></section>
-<section class="panel coach"><h2><i data-i="focus"></i>Coach’s note</h2><h3 id="tip"></h3><p id="detail"></p><details id="practice"><summary><i data-i="flag"></i>Practice drill<i data-i="down"></i></summary><p id="drill"></p></details></section>
+<section class="metrics">
+<div class="between"><h2>Tempo</h2><button class="icon" aria-label="About these metrics" id="info"><i data-i="info"></i></button></div>
+<div id="numbers"></div>
+<div class="between movement"><h2>Movement</h2><span id="rangeNote"></span></div>
+<div id="readings"></div>
+<p class="measureNote">Distances use your height from nose to ankles at address. Open a row to see direction and review the video.</p>
+</section>
+<section class="coach">
+<div class="eyebrow">Practice focus</div>
+<h3 id="tip"></h3><p id="detail"></p><p id="positive"></p>
+<details id="practice"><summary>Try this drill<i data-i="down"></i></summary><p id="drill"></p></details>
+</section>
 <div id="local"><i data-i="lock"></i>Your videos stay on this device.</div>
 </aside></div>
 <div class="foot"><button class="plain" id="print"><i data-i="export"></i>Print or save report</button><button id="sample" class="plain" hidden>View sample swing</button><button class="plain" id="about">About Swingline</button></div>
@@ -65,4 +74,4 @@
 <p id="error" role="alert"></p></dialog>
 <dialog id="popup"><div class="between"><h2 id="popTitle"></h2><button class="icon close" aria-label="Close"><i data-i="x"></i></button></div><div id="content"></div></dialog>
 <div id="toast" role="status" hidden></div><div id="veil" hidden>Drop a swing video</div>
-<script type="module" src="app.mjs"></script></body></html>
+<script type="module" src="app.mjs?v=2"></script></body></html>

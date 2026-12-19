@@ -46,55 +46,202 @@ export function findPhases(frames){
  if(frames.slice(marks[0],marks[4]+1).filter(f=>good(f.p)).length<(marks[4]-marks[0])*.65)throw Error(fail)
  return marks
 }
-export function metrics({frames,marks,view,club}){
- const [a,,t,h,f]=marks,back=frames[t].t-frames[a].t,down=frames[h].t-frames[t].t
- const face=view==='Face-on', ratio=back/down
- const smooth=(i,fn)=>median(frames.slice(Math.max(0,i-1),i+2).filter(v=>good(v.p)).map(v=>fn(v.p)))
- const height=smooth(a,p=>dist(p[0],mid(p,27,28)))
- const diff=(i,fn)=>Math.abs(smooth(i,fn)-smooth(a,fn))
- const head=diff(t,p=>p[0][face?0:1])/height*100
- const hip=diff(face?t:h,p=>mid(p,23,24)[0])/height*100
- const lean=p=>{let s=mid(p,11,12),b=mid(p,23,24);return Math.atan2(Math.abs(s[0]-b[0]),b[1]-s[1])*180/Math.PI}
- const tilt=diff(h,lean)
- const gap=Math.max(...frames.slice(a+1,f+1).map((v,i)=>v.t-frames[a+i].t))
- const weak=(h-t<4||gap>down*.36||frames.slice(a,f+1).some(v=>!good(v.p))||ratio<1.15||ratio>6)
- const values=[['Swing tempo',ratio.toFixed(1)+':1'],['Backswing',back.toFixed(2)+' s'],['Downswing',down.toFixed(2)+' s'],[face?'Head sway':'Head height change',head.toFixed(1)+'%'],[face?'Hip sway':'Hip depth change',hip.toFixed(1)+'%']]
- if(!face)values.push(['Torso angle change',tilt.toFixed(0)+'°'])
- let tip,detail,drill
- const setup='With your '+club.toLowerCase()+', '
- if(!face&&tilt>=10){
-  tip='Check your posture at impact'
-  detail='Your torso angle changed about '+Math.round(tilt)+'° from address to estimated impact. Compare those frames to see if you stand up early.'
-  drill='Rehearse slowly without a club, hips lightly touching a chair back. Turn so each hip in turn brushes the chair. Then try five easy shots and film again.'
- }else if(hip>6){
-  tip=face?'Check your hip sway':'Check your hip depth'
-  detail='Your hip midpoint moved '+hip.toFixed(1)+'% of your visible height '+(face?'sideways by the top. See whether you slide instead of turning.':'across the frame by impact. Check whether you moved closer to the ball.')
-  drill=face?'Rehearse with your trail hip a few inches from a wall, without a club. Turn your trail pocket behind you without bumping the wall. Recheck with three half swings.':'Rehearse without a club against a chair back. Let your trail hip brush it on the backswing, then your lead hip on the way through. Film five slow swings.'
- }else if(head>6){
-  tip=face?'Review your head movement':'Check your setup height'
-  detail='Your nose moved '+head.toFixed(1)+'% of your visible height '+(face?'sideways':'vertically')+' by the top. Check the overlay for a shift in balance. Head rotation can also move this marker.'
-  drill=setup+'make five half swings at an easy pace. Keep your balance over the middle of your feet and let your head turn naturally. Compare the next clip from the same angle.'
- }else{
-  tip=ratio<2.35?'Try a smoother takeaway':ratio>3.8?'Check your transition':'Repeat your rhythm'
-  detail='Your backswing lasted '+ratio.toFixed(1)+' times as long as your downswing. '+(ratio<2.35?'Test a slower start and compare contact.':ratio>3.8?'Look for a long pause at the top. Compare contact with a more continuous motion.':'See whether you can repeat this tempo across several shots.')
-  drill=setup+'hit five easy shots. Count “one, two, three” to the top and “four” through contact. Record the last swing and compare timing and strike quality.'
- }
- if(weak){tip='Verify the key frames';detail='Some positions are uncertain or too widely spaced. Check address, top and impact before using the numbers.';drill='Use Edit markers to correct the key frames. For a clearer reading, film a single swing at a higher frame rate with the camera steady and both hands visible.'}
- return {values,tip,detail,drill,weak}
+
+// Screening ranges for reviewing video, not population norms. Positions are
+// screen coordinates, normalized to the address nose-to-ankle distance.
+const degrees = 180 / Math.PI
+const hips = p => mid(p,23,24)
+const shoulders = p => mid(p,11,12)
+function lean(p) {
+ const s = shoulders(p), b = hips(p)
+ return Math.atan2(Math.abs(s[0]-b[0]), b[1]-s[1]) * degrees
 }
-export function observations({frames,marks,view}){
- const [base,take,top,impact,finish]=marks.map(i=>frames[i].p)
- const size=dist(base[0],mid(base,27,28))
- const pct=n=>Math.round(100*Math.abs(n)/size)+'%'
+const visible = (p, ids) => ids.every(k => p?.[k]?.[2] >= .5)
+const magnitude = (n, unit='%') => Math.abs(n).toFixed(unit==='°'?0:1) + unit
+function direction(n, pair, unit='%') {
+ if (parseFloat(magnitude(n,unit)) === 0) return 'unchanged'
+ return magnitude(n,unit)+' '+pair[Number(n>0)]
+}
+const horizontal = ['left','right'], vertical = ['lower','higher']
+const practice = {
+ tempo: 'Count four even beats. Start on one, reach the top on four and strike on the next beat. Try five easy shots and compare contact.',
+ head: 'Film three half swings with a fixed camera. Let your head turn naturally. Check whether the center of your chest moves with your nose.',
+ hips: 'Without a club, turn your trail pocket behind you while keeping pressure inside the trail foot. Film three rehearsals and compare the hip marker at the top.',
+ posture: 'Without a club, start with your hips lightly touching a chair back. Turn slowly so your trail hip brushes it first, then your lead hip. Check the side view again.',
+ height: 'Make three relaxed half swings. Compare your head and hip heights at contact on the cleanest strike. Allow your body to rise into the finish.',
+ verify: 'Step through the clip and use Edit markers to set address, top and impact. If tracking drops out, film one swing in good light with a steady camera.'
+}
+
+export function metrics({frames,marks,view}) {
+ const [a,,t,h] = marks, face = view === 'Face-on'
+ const back = frames[t].t-frames[a].t, down = frames[h].t-frames[t].t
+ const ratio = back/down
+ const span = frames.slice(a,h+1)
+ const tracked = span.filter(x=>good(x.p)).length / span.length
+ const gap = Math.max(...span.slice(1).map((v,i)=>v.t-span[i].t))
+ const weak = h-t<4 || gap>down*.36 || tracked<.9 || ratio<1.15 || ratio>6 ||
+  [a,t,h].some(i=>!good(frames[i].p) || hand(frames[i].p)[2]<.5)
+ const height = dist(frames[a].p[0],mid(frames[a].p,27,28))
+ const scaleOK = height>1 && visible(frames[a].p,[0,27,28])
+ const pct = x => x*100/height
+ const tempo = {
+  value:ratio.toFixed(1)+':1', back, down, weak,
+  status:weak?'Check markers':ratio<2.35?'Short backswing':ratio>3.8?'Long backswing':'In range',
+  text:weak?'Check the timing markers before comparing tempo.':
+   ratio<2.35?'Your backswing is short relative to the downswing. Try a slower first move and compare contact.':
+   ratio>3.8?'Your backswing is long relative to the downswing. Check for a pause at the top before changing your rhythm.':
+   'Your timing is close to the 3:1 full-swing reference. Keep this rhythm if contact feels solid.'
+ }
+ const rows = []
+ const sample = (i,fn,ids) => {
+  const usable = p=>good(p) && visible(p,ids)
+  if(!usable(frames[i].p))return null
+  const chunk = frames.slice(Math.max(0,i-1),i+2).filter(v=>usable(v.p))
+  return chunk.length===3 ? median(chunk.map(v=>fn(v.p))) : fn(frames[i].p)
+ }
+ // Missing samples stay missing in the graph. Never turn them into zeros.
+ function movement({id,name,fn,ids,from=a,to=t,unit='%',dirs=horizontal,
+                    limit,context,action,keep,drill,priority=0}) {
+  const base = sample(from,fn,ids)
+  const series = frames.slice(from,to+1).map((v,j)=>{
+   const x = sample(from+j,fn,ids)
+   if(x==null || base==null || (unit==='%'&&!scaleOK))return null
+   return unit==='%' ? pct(x-base) : x-base
+  })
+  const n = series.at(-1)
+  const missing = n==null || !Number.isFinite(n)
+  const uncertain = weak || series.filter(x=>x!=null).length<series.length*.85
+  const flagged = limit && !missing && parseFloat(magnitude(n,unit))>limit
+  const status = missing?'Unavailable':uncertain?'Verify':!limit?'Reference':flagged?'Review':'In range'
+  const note = missing?'The required landmarks were unclear. Check the camera angle and keep the whole body in frame.':
+   uncertain?'Check the video and markers before using this estimate.':
+   (flagged?action:keep)
+  const detail = missing?note:context(direction(n,dirs,unit))+' '+note
+  rows.push({id,name,n:missing?null:n,unit,value:missing?'—':magnitude(n,unit),status,
+   from,to,series:missing?[]:series,detail,limit,priority,drill,dirs})
+ }
+ const core = [11,12,23,24]
+ if(face) {
+  movement({id:'head',name:'Head sway',fn:p=>p[0][0],ids:[0],limit:6,priority:2,
+   context:d=>'At the top, your nose was '+d+' relative to setup.',
+   action:'Check if your chest moved with it. Turning your head alone can shift this marker.',
+   keep:'Your head was near its starting line at the top. Let it turn freely.',drill:practice.head})
+  movement({id:'hips',name:'Hip sway',fn:p=>hips(p)[0],ids:[23,24],limit:6,priority:4,
+   context:d=>'At the top, your hip center was '+d+' relative to setup.',
+   action:'Check whether you slid over the outside of the trail foot instead of turning.',
+   keep:'Your hips were still relatively centered at the top.',drill:practice.hips})
+  movement({id:'shift',name:'Hip shift to impact',fn:p=>hips(p)[0],ids:[23,24],from:t,to:h,
+   context:d=>'From the top to impact, your hip center finished '+d+'.',
+   keep:'Compare the direction with your target. A shift toward the lead side can be useful. Video cannot measure foot pressure.'})
+  movement({id:'side',name:'Side tilt change',fn:p=>{
+   const s=shoulders(p),b=hips(p)
+   return Math.atan2(s[0]-b[0],b[1]-s[1])*degrees
+  },ids:core,to:h,unit:'°',dirs:['left','right'],
+   context:d=>'At impact, the shoulder-to-hip centerline was '+d+' relative to setup.',
+   keep:'Some tilt away from the target is common with a driver. Compare strikes with the same club as rotation also changes this angle.'})
+ } else {
+  const setup = frames[a].p
+  const ballSide = hand(setup)[0]-hips(setup)[0]
+  const depthDirs = Math.abs(ballSide)>.06*height ?
+   (ballSide>0?['away from the ball','toward the ball']:['toward the ball','away from the ball']):horizontal
+  movement({id:'lean',name:'Torso tilt change',fn:lean,ids:core,to:h,unit:'°',limit:10,priority:5,
+   dirs:['more upright','more inclined'],
+   context:d=>'Your torso was '+d+' at impact relative to setup.',
+   action:'Compare the hip line too. Rising early can leave less room for your hands, while bending farther can crowd the strike.',
+   keep:'You retained a similar forward bend through the strike.',drill:practice.posture})
+  movement({id:'depth',name:'Hip depth change',fn:p=>hips(p)[0],ids:[23,24],to:h,limit:6,priority:4,dirs:depthDirs,
+   context:d=>'At impact, your hip center was '+d+' relative to address.',
+   action:'Check for movement toward the ball before impact. Movement away from it has a different meaning and may simply reflect rotation.',
+   keep:'At impact your hip center was close to its setup line.',drill:practice.posture})
+  movement({id:'topHeight',name:'Head height at top',fn:p=>-p[0][1],ids:[0],limit:6,priority:2,dirs:vertical,
+   context:d=>'At the top, your nose was '+d+' relative to setup.',
+   action:'Compare the knee bend and torso angle at the top. Check for a large change in posture.',
+   keep:'You kept a similar head height into the transition.',drill:practice.height})
+ }
+ movement({id:'rise',name:'Head height at impact',fn:p=>-p[0][1],ids:[0],dirs:vertical,to:h,limit:6,priority:3,
+  context:d=>'At estimated impact, your nose was '+d+' relative to setup.',
+  action:'Check nearby frames. Look for an abrupt lift or dip before contact, especially on inconsistent strikes.',
+  keep:'Your head returned close to its starting height. A small rise or dip is normal.',drill:practice.height})
+ movement({id:'hands',name:'Hand height at impact',fn:p=>-hand(p)[1],ids:[15,16],to:h,dirs:vertical,
+  context:d=>'Your wrists were '+d+' at estimated impact relative to setup.',
+  keep:'A higher handle can be normal. Step through contact first, since even one frame can change this reading.'})
+
+ // Compare the hand paths at a shared height, independent of swing speed.
+ // Interpolate X between real samples but seek to the closest real frame.
+ const wrist = i=>sample(i,p=>hand(p)[1],[15,16])
+ const startY = wrist(a), topY = wrist(t), level = (startY+topY)/2
+ function crossing(first,last,sign) {
+  if(!scaleOK || startY==null || topY==null || startY-topY<.2*height)return
+  for(let i=first;i<last;i++){
+   const y0=wrist(i),y1=wrist(i+1)
+   if(y0==null || y1==null || sign*(y1-y0)<=0)continue
+   const fraction=(level-y0)/(y1-y0)
+   if(fraction<0 || fraction>1 || frames[i+1].t-frames[i].t>down*.36)continue
+   const x=j=>sample(j,p=>hand(p)[0],[15,16])
+   return {i:fraction<.5?i:i+1, x:x(i)*(1-fraction)+x(i+1)*fraction}
+  }
+ }
+ const up=crossing(a,t,-1), returning=crossing(t,h,1)
+ if(up && returning && up.i<returning.i){
+  const delta=pct(returning.x-up.x)
+  const series=frames.slice(up.i,returning.i+1).map((_,j)=>{
+   const x=sample(up.i+j,p=>hand(p)[0],[15,16])
+   return x==null?null:pct(x-up.x)
+  })
+  series[0]=0
+  series[series.length-1]=delta
+  rows.push({id:'path',name:'Hand path gap',from:up.i,to:returning.i,series,
+   n:delta,unit:'%',value:magnitude(delta),status:weak?'Verify':'Reference',
+   detail:weak?'Verify the wrist tracking on both sides of the top.':
+    'At half the backswing height, your wrists came down '+direction(delta,horizontal)+' relative to the way up. '+
+    (face?'Compare the width of the two arcs on strikes you like.':'Compare the two paths for changes in how the hands approach the ball.')+
+    ' The buttons show the nearest frames. Clubhead path may differ.'})
+ }
+ const focus = rows.filter(r=>r.status==='Review').sort((a,b)=>b.priority-a.priority)[0]
+ const positive = rows.find(r=>r.status==='In range')
+ let tip, detail, drill
+ if(weak || (!scaleOK && !focus)) {
+  tip=weak?'Check the markers first':'Check the camera framing'
+  detail=weak?'Timing or tracking is uncertain. Confirm the frames before making a swing change.':'Keep your nose and both ankles in frame at setup to measure distances.'
+  drill=practice.verify
+ } else if(focus) {
+  tip=({head:'Check your head at the top',hips:'Check your turn over the trail leg',
+   lean:'Check your posture at impact',depth:'Watch the hip line through impact',
+   topHeight:'Check your height at the top',rise:'Watch your height through contact'})[focus.id]
+  detail=focus.detail
+  drill=focus.drill
+ } else if(tempo.status!=='In range') {
+  tip=ratio<2.35?'Give the backswing more time':'Check the pause at the top'
+  detail=tempo.text
+  drill=practice.tempo
+ } else {
+  tip='Repeat this rhythm'
+  detail=tempo.text
+  drill=practice.tempo
+ }
+ return {tempo,rows,tip,detail,drill,weak,positive:tempo.status==='In range' &&
+   focus ? 'Tempo is close to 3:1. Keep that rhythm as you practice.' : positive?.detail,
+   tracked, height:scaleOK?height:null}
+}
+
+export function observations({frames,marks,view},report=metrics({frames,marks,view})) {
+ const [base,take,,,finish]=marks.map(i=>frames[i].p)
+ const {height,rows,weak}=report
  const face=view==='Face-on'
- const nose=(p,i)=>pct(p[0][i]-base[0][i])
- const hips=(p,i)=>pct(mid(p,23,24)[i]-mid(base,23,24)[i])
- const tilt=p=>{const s=mid(p,11,12),b=mid(p,23,24);return Math.round(Math.atan2(Math.abs(s[0]-b[0]),b[1]-s[1])*180/Math.PI)}
+ const pct=n=>Math.round(100*Math.abs(n)/height)+'%'
+ if(weak || !height)return [
+  'Check that both feet and your head are visible before the swing starts.',
+  'Confirm that your hands are moving away from setup.',
+  'Check that your hands change direction here.',
+  'Find the frame closest to contact and set the impact marker.',
+  'Check that you can see the follow-through.'
+ ]
  return [
-  face?'Your ankles are about '+pct(base[27][0]-base[28][0])+' of your visible height apart. Use this as a setup reference when comparing swings with the same club.':'Your torso tilts about '+tilt(base)+'° from vertical in this view. Turn on Guides to compare your head and hip positions later in the swing.',
-  'Your hands have moved '+pct(dist(hand(base),hand(take)))+' of your visible height from setup in this view. Replay at 0.25× to check whether your hands and chest start together.',
-  face?'Your hips have moved sideways by '+hips(top,0)+' of your visible height since setup. Compare the hip line with your head position as you change direction.':'Your head height has changed by '+nose(top,1)+' of your visible height since setup. Compare your posture with the address frame.',
-  (face?'Your hip midpoint has shifted sideways by '+hips(impact,0)+' of your visible height since address.':'Your torso tilt is about '+tilt(impact)+'° here, compared with '+tilt(base)+'° at address.')+' Impact is estimated from the hands. Step through nearby frames to check contact.',
-  'Your hands are '+pct(dist(hand(finish),hand(base)))+' of your visible height from their setup position. Play the remaining frames to check whether you can hold your finish without stepping.'
+  face?'Ankle spacing is '+pct(base[27][0]-base[28][0])+' of your setup height. Compare stance width with other swings using the same club.':
+   'Your torso tilts '+Math.round(lean(base))+'° from vertical. Use this angle as your reference through impact.',
+  'Your hands have moved '+pct(dist(hand(base),hand(take)))+' of your setup height. Replay at 0.25× to check whether your hands and chest start together.',
+  rows.find(r=>r.id===(face?'hips':'topHeight')).detail,
+  rows.find(r=>r.id===(face?'shift':'lean')).detail+' Check the contact frame before comparing.',
+  'Your hands finished '+pct(dist(hand(finish),hand(base)))+' of your setup height from address. Play the rest of the clip to check whether you held your balance.'
  ]
 }
