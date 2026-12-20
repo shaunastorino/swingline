@@ -1,3 +1,4 @@
+import {detect,luminance,analyzeClub,filterTrack,inclination,hinge} from './club.mjs'
 import {geometry,inspect} from './impact.mjs'
 import {findPhases,metrics,observations,names,hand,mid,good} from './engine.mjs?v=2'
 import {icon} from './icons.mjs'
@@ -16,11 +17,11 @@ on('info',()=>popup('Reading your swing',`
  <p><b>Reference</b><br>Compare these readings with your best strikes from the same camera position and club. There is no fixed target. Left and right refer to the screen. Down the line, the direction toward the ball is estimated from your wrists at address.</p>
  <p><b>Reading the traces</b><br>Each line tracks one change over its own time interval and scale. The dashed line is the starting position. The dot marks the end. An upward trace means rightward, higher or greater tilt. Values use a three-sample median where possible.</p>
  <p><b>Verify</b><br>Gaps, unclear landmarks or too few downswing samples can distort the result. A marked ball lets us check for a lasting change near the wrist estimate. Confidence describes the visual evidence, not an exact contact time. The scan checks a full-resolution crop up to 240 times per second of playback. Fast motion can fall between frames. Use Edit markers to correct it. Body rotation, camera movement and occlusion affect 2D estimates. The camera cannot measure foot pressure, ball flight or clubface angle.</p>`))
-on('about',()=>popup('About Swingline','<p>Video frames are processed in this browser with <a href="vendor/LICENSE.txt">MediaPipe Pose Landmarker Lite</a>. Swingline estimates swing positions from your wrist path and optional ball mark, then applies simple coaching rules. These are practice suggestions, not a professional assessment.</p><p>The app does not measure ball flight, club speed or precise face angle. Verify the key frames before comparing swings.</p><p>Save swing stores a copy of the original video and analysis only in this browser. Use Saved swings to delete copies.</p><p>Sample video by <a href="https://www.pexels.com/video/5200681/" target="_blank" rel="noopener">Luke Yanko on Pexels</a>, cropped and trimmed. Sample markers were reviewed by hand. <a href="vendor/font-license.txt">DM Sans</a>.</p>'))
+on('about',()=>popup('About Swingline','<p>Video frames are processed in this browser with <a href="vendor/LICENSE.txt">MediaPipe Pose Landmarker Lite</a>. Swingline estimates swing positions from your wrist path and optional ball mark, then applies simple coaching rules. These are practice suggestions, not a professional assessment.</p><p>The app does not measure ball flight, club speed or precise face angle. Verify the key frames before comparing swings.</p><p>Save swing stores a copy of the original video and analysis only in this browser. Use Saved swings to delete copies.</p><p>Sample video by <a href="https://www.pexels.com/video/5200681/" target="_blank" rel="noopener">Luke Yanko on Pexels</a>, cropped and trimmed. Sample markers and club positions were reviewed by hand. For automatic tracking, use Upload swing and try the sample video. Place the camera on a fixed support and keep the entire club in frame. <a href="vendor/font-license.txt">DM Sans</a>.</p>'))
 let closedForPrint=[]
 window.addEventListener('beforeprint',()=>{
  v.pause()
- closedForPrint=[...document.querySelectorAll('aside details:not([open])')]
+ closedForPrint=[...document.querySelectorAll('aside details:not([open]), #clubReport:not([open]), #clubRows details:not([open])')]
  closedForPrint.forEach(el=>el.open=true)
 })
 window.addEventListener('afterprint',()=>closedForPrint.forEach(el=>el.open=false))
@@ -82,13 +83,51 @@ function draw(){
   for(const [a,b] of pairs)if(Math.min(p[a][2],p[b][2])>.25)lines([p[a],p[b]],'#eafff7ed',1.85)
   for(const k of [0,11,12,13,14,15,16,23,24,25,26,27,28])if(p[k][2]>.25){dot(p[k],3.6,'#09221c');dot(p[k],2.6,'#fff1af')}
  }
- if($('trail').checked){
-  const path=frames.slice(marks[0],Math.min(i,marks[4])+1).filter(f=>good(f.p)).map(f=>hand(f.p))
-  if(path.length){
-   lines(path,'#142a1188',4);lines(path,'#ffdc6d',2.6)
-   dot(path.at(-1),4.4,'#ffdc6d')
+ if(!clubReport)return
+ const {track,face,elbow}=clubReport
+ const [a,,top,hit,finish]=marks
+ const q=track[i]
+ const blue='#66dcff',gold='#ffd053'
+ function path(from,to,color,get){
+  let last
+  for(let j=from;j<=to;j++){
+   const pt=get(j)
+   if(pt&&last){
+    lines([last,pt],'#071c2266',3.7)
+    lines([last,pt],color,1.9)
+   }
+   if(pt&&!last)dot(pt,2.3,color)
+   last=pt
   }
  }
+ for(const [from,to,color] of [[a,top,blue],[top,hit,gold]]){
+  if($('trail').checked){
+   c.setLineDash([4*u,4*u])
+   path(from,to,color,j=>good(frames[j].p)?hand(frames[j].p):null)
+   c.setLineDash([])
+  }
+  if($('headPath').checked)path(from,to,color,j=>track[j]?.head)
+ }
+ if($('shaft').checked){
+  if(!face&&track[a]){
+   const {grip,head}=track[a]
+   c.setLineDash([6*u,4*u])
+   lines([head,grip.map((v,k)=>v+2*(v-head[k]))],'#fff',1.5)
+   c.setLineDash([])
+  }
+  if(q){
+   const color=i<=top?blue:i<=hit?gold:'#fff'
+   lines([q.grip,q.head],'#0b262c',4)
+   lines([q.grip,q.head],color,2)
+   dot(q.grip,3,'white');dot(q.head,5,'#0b262c');dot(q.head,3.5,color)
+  }
+ }
+ const lag=q&&face?hinge(p,q,elbow):null
+ txt('currentClub',q?'Shaft '+Math.round(inclination(q))+'° from horizontal'+
+  (lag==null?'':' · Hinge '+Math.round(lag)+'°')+' · '+
+  (q.quality==='manual'?'Manually marked':q.quality==='reviewed'?'Reviewed sample':q.quality==='estimated'?'Head uncertain':'Estimated'):
+  i<a||i>finish?'Select a frame between address and finish.':'Shaft unclear here. Mark the grip and head with Edit club.')
+ $('editClub').disabled=i<a||i>finish
 }
 function go(t){v.pause();v.currentTime=clamp(t,data.start,data.end);draw()}
 function step(n){go(at(clamp(nearest(v.currentTime)+n,0,data.frames.length-1)))}
@@ -109,7 +148,7 @@ v.onseeked=draw
 on('play',play);on('movie',play);on('prev',()=>step(-1));on('next',()=>step(1))
 $('speed').onchange=()=>v.playbackRate=+$('speed').value
 $('time').oninput=e=>go(+e.target.value)
-for(const id of ['trail','pose','guide'])$(id).onchange=draw
+for(const id of ['trail','pose','guide','shaft','headPath'])$(id).onchange=draw
 on('full',async()=>{
  const el=$('screen')
  if(document.fullscreenElement)return document.exitFullscreen()
@@ -136,6 +175,73 @@ function trace(series){
 function tone(status){
  return status==='In range'?'ok':status==='Reference'?'neutral':'review'
 }
+let clubReport,editIndex,points=[]
+function renderClub(){
+ clubReport=analyzeClub(data)
+ const {count,total,rows,insight,face,flag}=clubReport
+ txt('coverage',count+' of '+total+' frames')
+ show('targetField',face)
+ $('target').value=data.target||'right'
+ $('clubRows').replaceChildren()
+ for(const {title,i,value,note} of rows){
+  const el=document.createElement('details')
+  el.innerHTML='<summary><span></span><strong></strong>'+icon('down')+'</summary><p></p>'
+  el.querySelector('span').textContent=title
+  el.querySelector('strong').textContent=value
+  el.querySelector('p').textContent=note
+  if(i!=null){
+   const btn=document.createElement('button')
+   btn.className='plain'
+   btn.textContent='View frame · '+(at(i)-data.start).toFixed(3)+' s'
+   btn.onclick=()=>{go(at(i));$('shaft').checked=true;draw();$('screen').scrollIntoView({block:'nearest'})}
+   el.append(btn)
+  }else el.querySelector('p').textContent+=' Mark a frame when the hands are halfway between address and the top.'
+  $('clubRows').append(el)
+ }
+ txt('clubInsight',count?insight:'No reliable shaft lines found. Mark frames by hand or analyze the clip again with the club in view.')
+ $('clubInsight').classList.toggle('warning',flag)
+}
+$('target').onchange=()=>{data.target=$('target').value;renderClub();draw()}
+const still=$('clubStill')
+function paintClub(){
+ const ctx=still.getContext('2d')
+ ctx.drawImage(v,0,0,still.width,still.height)
+ ctx.lineWidth=Math.max(2,still.width/330)
+ ctx.strokeStyle='#ffda53';ctx.shadowColor='#000';ctx.shadowBlur=3
+ if(points.length===2){
+  ctx.beginPath();ctx.moveTo(...points[0]);ctx.lineTo(...points[1]);ctx.stroke()
+ }
+ for(const pt of points){ctx.beginPath();ctx.arc(...pt,ctx.lineWidth*3,0,2*Math.PI);ctx.stroke()}
+ txt('clubPrompt',['Tap the grip between the hands.','Now tap where the shaft meets the clubhead.','Check the line. Tap again to start over or apply to this frame.'][points.length])
+ $('clubApply').disabled=points.length!==2
+}
+on('editClub',async()=>{
+ v.pause()
+ const item=data
+ editIndex=nearest(v.currentTime)
+ try{await seek(v,at(editIndex))}catch(e){return toast(e.message)}
+ if(item!==data||$('clubEditor').open)return
+ still.width=data.w;still.height=data.h
+ points=[];paintClub();$('clubEditor').showModal()
+})
+on('clubStill',e=>{
+ const rect=still.getBoundingClientRect()
+ if(points.length===2)points=[]
+ const point=[(e.clientX-rect.left)*data.w/rect.width,(e.clientY-rect.top)*data.h/rect.height]
+ if(points.length&&Math.hypot(point[0]-points[0][0],point[1]-points[0][1])<8)return txt('clubPrompt','Choose a clubhead farther from the grip.')
+ points.push(point);paintClub()
+})
+function correctClub(value){
+ data.corrections??={}
+ if(value===undefined)delete data.corrections[editIndex]
+ else data.corrections[editIndex]=value
+ $('clubEditor').close();renderClub();draw()
+ if(data.file)toast('Club updated. Save the swing to keep your edits.')
+}
+on('clubUndo',()=>correctClub(undefined))
+on('clubHide',()=>correctClub(null))
+on('clubApply',()=>correctClub({grip:points[0],head:points[1],quality:'manual'}))
+
 function reviewImpact(){
  const {impact,demo,marks,original,start}=data
  const manual=marks[3]!==original[3]
@@ -160,6 +266,7 @@ function reviewImpact(){
 }
 on('jumpImpact',()=>{$('marker').selectedIndex=3;go(at(data.marks[3]));$('screen').scrollIntoView({block:'nearest'})})
 function numbers(){
+ renderClub()
  reviewImpact()
  const report=metrics(data), {tempo,rows,tip,detail,drill,positive}=report
  data.notes=observations(data,report)
@@ -385,9 +492,17 @@ async function analyze(){
  busy(true);txt('status','Loading pose tracking…');$('busy').querySelector('progress').value=1
  const input=document.createElement('canvas'),scale=Math.min(1,768/Math.max(src.videoWidth,src.videoHeight))
  const w=input.width=Math.round(src.videoWidth*scale),h=input.height=Math.round(src.videoHeight*scale)
- const ctx=input.getContext('2d',{alpha:false}),frames=[]
+ const ctx=input.getContext('2d',{alpha:false,willReadFrequently:true}),frames=[]
  const count=clamp(Math.ceil(len*40),24,280)
- let tracker
+ let tracker,reference,setupHand
+ const clubName=$('type').value
+ function trackClub(p){
+  if(!good(p))return null
+  const gray=luminance(ctx.getImageData(0,0,w,h).data)
+  if(!reference){reference=gray;setupHand=hand(p)}
+  const moved=Math.hypot(setupHand[0]-hand(p)[0],setupHand[1]-hand(p)[1])>.055*Math.min(w,h)
+  return detect(gray,w,h,p,clubName,moved?reference:null)
+ }
  try{
   try{tracker=await model()}catch(e){console.error(e);throw Error('Pose tracking couldn’t load. Check your connection, allow hardware acceleration and try a recent Chrome, Edge or Safari.')}
   for(let j=0;j<count;j++){
@@ -398,10 +513,10 @@ async function analyze(){
    ctx.drawImage(src,0,0,w,h)
    const marks=tracker.detectForVideo(input,Math.round((t-start)*1000)).landmarks[0]
    const p=marks?.slice(0,29).map(l=>[l.x*w,l.y*h,l.visibility])||null
-   frames.push({t,p})
+   frames.push({t,p,shaft:trackClub(p)})
    if(j%3===0){
     const pct=Math.round(100*(j+1)/count)
-    txt('status','Tracking your swing · '+pct+'%');$('busy').querySelector('progress').value=pct
+    txt('status','Tracking body and club · '+pct+'%');$('busy').querySelector('progress').value=pct
     await new Promise(r=>setTimeout(r,0))
    }
   }
@@ -437,7 +552,7 @@ async function analyze(){
      const pts=tracker.detectForVideo(input,Math.ceil(len*1000)+1000).landmarks[0]
      const p=pts?.slice(0,29).map(l=>[l.x*w,l.y*h,l.visibility])
      if(!good(p))throw Error('Unclear pose at contact')
-     frames[k]={t:impact.t,p}
+     frames[k]={t:impact.t,p,shaft:trackClub(p)}
      marks[3]=k
     }
    }catch{
@@ -445,6 +560,7 @@ async function analyze(){
     impact={method:'wrist',confidence:'Low',reason:'The close-up or impact pose was unclear.'}
    }
   }
+  filterTrack(frames,marks).forEach((q,i)=>frames[i].shaft=q)
   txt('status','Building your breakdown…')
   await openSwing({file,impact,ball,frames,marks,original:marks.slice(),start,end,w,h,club:$('type').value,view:$('view').value})
   if(id===job)dial.close()
@@ -503,6 +619,8 @@ show('try')
 dial.addEventListener('close',()=>show('try'))
 try{
  const frames=await (await fetch('sample.json')).json()
+ const sampleTrack=await fetch('sample-club.json').then(r=>r.json()).catch(()=>({}))
+ for(const [i,[x,y,u,v]] of Object.entries(sampleTrack))frames[i].shaft={grip:[x,y],head:[u,v],quality:'reviewed'}
  sample={frames,demo:true,original:[21,30,43,51,59],start:0,end:2.8028,w:684,h:414,club:'Driver',view:'Face-on'}
  await demo()
 }catch{toast('The example did not load. Use Upload swing to start.')}

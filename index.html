@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Swingline · Golf swing analyzer</title>
-<link rel="stylesheet" href="style.css?v=3">
+<link rel="stylesheet" href="style.css?v=4">
 <link rel="icon" href="logo.svg">
 </head>
 <body>
@@ -29,8 +29,18 @@
 <select id="speed" aria-label="Playback speed"><option value=".25">0.25×</option><option value=".5" selected>0.5×</option><option value="1">1×</option><option value="1.5">1.5×</option></select>
 <button id="full" aria-label="Expand video"><i data-i="expand"></i></button></div></div>
 </div>
-<div class="switches"><label><input type="checkbox" id="pose" checked>Body tracking</label><label><input type="checkbox" id="trail" checked>Hand path</label><label><input type="checkbox" id="guide">Guides</label></div>
+<div class="switches"><label><input type="checkbox" id="pose" checked>Body tracking</label><label><input type="checkbox" id="trail">Hand path</label><label><input type="checkbox" id="shaft" checked>Shaft</label><label><input type="checkbox" id="headPath" checked>Club path</label><label><input type="checkbox" id="guide">Guides</label></div>
 </div>
+<section id="clubPanel">
+<div class="between"><h2>Club tracking</h2><button class="plain" id="editClub"><i data-i="edit"></i>Edit club</button></div>
+<div class="clubLegend"><span>Backswing</span><span>Downswing</span><small id="coverage"></small></div>
+<p id="currentClub"></p>
+<details id="clubReport"><summary>Plane and release analysis<i data-i="down"></i></summary>
+<label id="targetField">Target in the video <select id="target"><option value="right">Screen right</option><option value="left">Screen left</option></select></label>
+<div id="clubRows"></div>
+<p id="clubInsight"></p>
+<small id="clubCaveat">These are 2D projections. Plane uses shaft inclination, not a 3D swing plane. Gaps mean the tracker lost the shaft. Check the grip and head before relying on a reading.</small>
+</details></section>
 <div class="between key"><h2>Key positions</h2><button class="plain" id="edit"><i data-i="edit"></i>Edit markers</button></div>
 <div id="thumbs"></div>
 <section id="impactReview">
@@ -65,6 +75,12 @@
 <section id="saved" hidden><div class="heading"><h1>Saved swings</h1><button class="primary" id="again"><i data-i="upload"></i>Upload swing</button></div>
 <p>Clips and analysis saved in this browser. Clearing site data removes them.</p><div id="list"></div></section>
 </main>
+<dialog id="clubEditor">
+<div class="between"><h2>Edit club</h2><button class="icon close" aria-label="Close club editor"><i data-i="x"></i></button></div>
+<p id="clubPrompt" role="status"></p>
+<canvas id="clubStill" aria-label="Select grip and clubhead"></canvas>
+<div class="actions"><button id="clubUndo">Reset frame</button><button id="clubHide">Hide frame</button><button id="clubApply" class="primary" disabled>Apply</button></div>
+</dialog>
 <dialog id="importer"><div class="between"><h2>Upload swing</h2><button class="icon close" aria-label="Close"><i data-i="x"></i></button></div>
 <div id="form">
 <input id="file" hidden type="file" accept="video/*,.mp4,.mov,.webm,.m4v">
@@ -89,4 +105,4 @@
 <p id="error" role="alert"></p></dialog>
 <dialog id="popup"><div class="between"><h2 id="popTitle"></h2><button class="icon close" aria-label="Close"><i data-i="x"></i></button></div><div id="content"></div></dialog>
 <div id="toast" role="status" hidden></div><div id="veil" hidden>Drop a swing video</div>
-<script type="module" src="app.mjs?v=3"></script></body></html>
+<script type="module" src="app.mjs?v=4"></script></body></html>
