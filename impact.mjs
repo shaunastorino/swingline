@@ -42,7 +42,7 @@ function nearby(a,b,side,r){
 export function scanImpact(samples,box,wrist,window){
  const fallback=reason=>({method:'wrist',confidence:'Low',reason})
  const {side,radius:r}=box
- if(samples.length<5)return fallback('Too few distinct frames around impact.')
+ if(samples.length<5)return fallback('Too few samples around impact.')
  const baseline=samples.filter(s=>s.t<wrist-window*.62)
  if(baseline.length<2)return fallback('Too little footage before contact.')
  // Refine a slightly off-center click using the stable pre-contact patch.
@@ -79,10 +79,12 @@ export function scanImpact(samples,box,wrist,window){
  return fallback('No clear, sustained ball departure near the wrist estimate.')
 }
 
-// Seek on the playback clock, retaining distinct decoded frames only.
+// Retain both ends of a stationary crop. Its pixels can stay unchanged
+// for many video frames before the ball departs or after it leaves.
 // A 240 Hz sweep resolves ordinary 24–240 fps footage without assuming
 // constant frame rate or relying on display refresh callbacks.
-export async function inspect(video,box,wrist,top,finish,seek,active){
+export async function inspect(video,box,wrist,top,finish,seek,active,speedFactor=1){
+ wrist/=speedFactor;top/=speedFactor;finish/=speedFactor
  const window=Math.min(.3,Math.max(.125,(wrist-top)*.55))
  const lo=Math.max(top,wrist-window*1.6),hi=Math.min(finish,wrist+window+.1)
  const canvas=document.createElement('canvas')
@@ -93,7 +95,7 @@ export async function inspect(video,box,wrist,top,finish,seek,active){
  for(let i=0;lo+i/240<=hi;i++){
   const t=lo+i/240
   if(!active())return
-  await seek(video,t)
+  await seek(video,t*speedFactor)
   if(!active())return
   ctx.drawImage(video,x,y,side,side,0,0,side,side)
   const rgba=ctx.getImageData(0,0,side,side).data
@@ -105,6 +107,13 @@ export async function inspect(video,box,wrist,top,finish,seek,active){
    if(last?.[k]!==pixels[k])different=true
   }
   if(different)samples.push({t,pixels})
+  else if(samples.at(-2)?.pixels===last && samples.at(-1).t-samples.at(-2).t<1/30)samples.at(-1).t=t
+  else samples.push({t,pixels:last})
  }
- return scanImpact(samples,box,wrist,window)
+ const result=scanImpact(samples,box,wrist,window)
+ if(result.method==='ball'){
+  result.previous*=speedFactor
+  result.t*=speedFactor
+ }
+ return result
 }

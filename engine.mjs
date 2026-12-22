@@ -72,19 +72,48 @@ const practice = {
  verify: 'Step through the clip and use Edit markers to set address, top and impact. If tracking drops out, film one swing in good light with a steady camera.'
 }
 
+// View and stability are inferred from 2D landmarks. A moving ankle alone
+// can just be a heel lifting, so look for both feet moving together.
+export function cameraCheck({frames,marks,view}){
+ const [a,,,hit]=marks
+ const p=frames[a]?.p
+ const H=visible(p,[0,27,28])?dist(p[0],mid(p,27,28)):0
+ if(!good(p)||H<=1)return {suggested:null,unreliable:true,warning:'Keep your head and both feet in view at address.'}
+ const width=(i,j)=>Math.abs(p[i][0]-p[j][0])/H
+ const shoulder=width(11,12),stance=width(27,28)
+ const offset=Math.abs(shoulders(p)[0]-hips(p)[0])/H
+ const suggested=!visible(p,[11,12,23,24])?null:
+  shoulder>.18&&stance>.18&&offset<.10?'Face-on':
+  shoulder<.12&&stance<.14&&offset>.07?'Down the line':null
+ let last=0
+ for(let i=a+1;i<=hit;i++){
+  const q=frames[i]?.p
+  const shift=visible(q,[27,28])&&[0,1].map(axis=>{
+   const dx=q[27][axis]-p[27][axis],dy=q[28][axis]-p[28][axis]
+   return dx*dy>0&&Math.min(Math.abs(dx),Math.abs(dy))>.06*H?Math.sign(dx)*(axis+1):0
+  }).find(Boolean)
+  if(shift&&shift===last)return {suggested,unreliable:true,warning:'Both ankle markers moved together. Check for camera movement or a step and film again with a fixed camera.'}
+  last=shift
+ }
+ if(suggested&&view&&suggested!==view)return {suggested,unreliable:true,warning:'The setup looks like '+suggested+'. Confirm the camera angle before using these readings.'}
+ return {suggested,unreliable:false,warning:suggested?'':'Camera angle unclear. Confirm the selected view before comparing swings.'}
+}
+
 export function metrics({frames,marks,view}) {
  const [a,,t,h] = marks, face = view === 'Face-on'
+ const camera=cameraCheck({frames,marks,view})
  const back = frames[t].t-frames[a].t, down = frames[h].t-frames[t].t
  const ratio = back/down
  const span = frames.slice(a,h+1)
  const tracked = span.filter(x=>good(x.p)).length / span.length
  const gap = Math.max(...span.slice(1).map((v,i)=>v.t-span[i].t))
- const weak = h-t<4 || gap>down*.36 || tracked<.9 || ratio<1.15 || ratio>6 ||
+ const weak = camera.unreliable || h-t<4 || gap>down*.36 || tracked<.9 || ratio<1.15 || ratio>6 ||
   [a,t,h].some(i=>!good(frames[i].p) || hand(frames[i].p)[2]<.5)
- const height = dist(frames[a].p[0],mid(frames[a].p,27,28))
+ const height = good(frames[a].p)?dist(frames[a].p[0],mid(frames[a].p,27,28)):0
  const scaleOK = height>1 && visible(frames[a].p,[0,27,28])
  const pct = x => x*100/height
  const tempo = {
+  confidence:weak?'Low':tracked>=.98&&h-t>=8?'High':'Medium',
   value:ratio.toFixed(1)+':1', back, down, weak,
   status:weak?'Check markers':ratio<2.35?'Short backswing':ratio>3.8?'Long backswing':'In range',
   text:weak?'Check the timing markers before comparing tempo.':
@@ -111,6 +140,7 @@ export function metrics({frames,marks,view}) {
   const n = series.at(-1)
   const missing = n==null || !Number.isFinite(n)
   const uncertain = weak || series.filter(x=>x!=null).length<series.length*.85
+  const clear=[from,to].every(i=>ids.every(k=>frames[i].p?.[k]?.[2]>=.8))
   const flagged = limit && !missing && parseFloat(magnitude(n,unit))>limit
   const status = missing?'Unavailable':uncertain?'Verify':!limit?'Reference':flagged?'Review':'In range'
   const note = missing?'The required landmarks were unclear. Check the camera angle and keep the whole body in frame.':
@@ -118,7 +148,7 @@ export function metrics({frames,marks,view}) {
    (flagged?action:keep)
   const detail = missing?note:context(direction(n,dirs,unit))+' '+note
   rows.push({id,name,n:missing?null:n,unit,value:missing?'—':magnitude(n,unit),status,
-   from,to,series:missing?[]:series,detail,limit,priority,drill,dirs})
+   confidence:clear?'High':'Medium',from,to,series:missing?[]:series,detail,limit,priority,drill,dirs})
  }
  const core = [11,12,23,24]
  if(face) {
@@ -141,7 +171,7 @@ export function metrics({frames,marks,view}) {
    keep:'Some tilt away from the target is common with a driver. Compare strikes with the same club as rotation also changes this angle.'})
  } else {
   const setup = frames[a].p
-  const ballSide = hand(setup)[0]-hips(setup)[0]
+  const ballSide = good(setup)?hand(setup)[0]-hips(setup)[0]:0
   const depthDirs = Math.abs(ballSide)>.06*height ?
    (ballSide>0?['away from the ball','toward the ball']:['toward the ball','away from the ball']):horizontal
   movement({id:'lean',name:'Torso tilt change',fn:lean,ids:core,to:h,unit:'°',limit:10,priority:5,
@@ -197,10 +227,21 @@ export function metrics({frames,marks,view}) {
     (face?'Compare the width of the two arcs on strikes you like.':'Compare the two paths for changes in how the hands approach the ball.')+
     ' The buttons show the nearest frames. Clubhead path may differ.'})
  }
+ for(const row of rows){
+  const coverage=row.series.filter(Number.isFinite).length/row.series.length
+  row.confidence=row.status==='Unavailable'?'Unavailable':
+   row.status==='Verify'||coverage<.85?'Low':
+   coverage>=.98&&camera.suggested&&tracked>=.98&&row.confidence==='High'?'High':'Medium'
+  if(row.confidence==='Low')row.status='Verify'
+ }
  const focus = rows.filter(r=>r.status==='Review').sort((a,b)=>b.priority-a.priority)[0]
  const positive = rows.find(r=>r.status==='In range')
  let tip, detail, drill
- if(weak || (!scaleOK && !focus)) {
+ if(camera.unreliable){
+  tip='Check the camera first'
+  detail=camera.warning
+  drill='Set the phone on a fixed support at hand height. Record one full swing with the whole body in view and confirm the camera angle.'
+ } else if(weak || (!scaleOK && !focus)) {
   tip=weak?'Check the markers first':'Check the camera framing'
   detail=weak?'Timing or tracking is uncertain. Confirm the frames before making a swing change.':'Keep your nose and both ankles in frame at setup to measure distances.'
   drill=practice.verify
@@ -219,7 +260,7 @@ export function metrics({frames,marks,view}) {
   detail=tempo.text
   drill=practice.tempo
  }
- return {tempo,rows,tip,detail,drill,weak,positive:tempo.status==='In range' &&
+ return {tempo,rows,tip,detail,drill,weak,camera,positive:tempo.status==='In range' &&
    focus ? 'Tempo is close to 3:1. Keep that rhythm as you practice.' : positive?.detail,
    tracked, height:scaleOK?height:null}
 }
@@ -253,14 +294,14 @@ export function swingChecks({frames,marks,view,target},report,club){
  const checks=[]
  const face=view==='Face-on', sign=target==='left'?-1:1
  const H=report.height
- if(report.weak||!H||!['Face-on','Down the line'].includes(view))return checks
+ if((report.weak&&!report.camera?.unreliable)||!H||!['Face-on','Down the line'].includes(view))return checks
  const pct=x=>x*100/H
  const feet=p=>mid(p,27,28)[0]
  const lateral=p=>pct(hips(p)[0]-feet(p))
  const tilt=p=>Math.atan2(shoulders(p)[0]-hips(p)[0],hips(p)[1]-shoulders(p)[1])*degrees
  const setup=frames[a].p
  const baseClear=p=>good(p)&&visible(p,[11,12,23,24,27,28])&&hips(p)[1]-shoulders(p)[1]>.12*H
- const stable=p=>baseClear(p)&&Math.abs(feet(p)-feet(setup))<.05*H
+ const stable=p=>!report.camera?.unreliable&&baseClear(p)&&Math.abs(feet(p)-feet(setup))<.05*H
  const fmt=x=>Math.abs(x).toFixed(1)+'%'
  function body(title,end,test,describe,drill,blocked){
   const before=frames[a+1]?.p
@@ -305,5 +346,65 @@ export function swingChecks({frames,marks,view,target},report,club){
   from:face?top:club.up,to:club.down,first:face?'Top':'Backswing',last:'Downswing',
   evidence:usable?club.insight:club.comparable?'Check the camera and ankle markers in the comparison frames.':'Check the shaft with Edit club '+(face?'at the top and halfway down.':'at address and at matching hand heights on the way up and down.'),
   drill:face?'Pause at the top, then rehearse the first half of the downswing slowly. Compare the angle between your lead arm and shaft.':'Pause at the top. Rehearse a slow transition and compare the shaft at the same hand height on the way up and down.'})
+ if(report.camera?.unreliable)for(const row of checks)row.evidence=report.camera.warning
  return checks.sort((x,y)=>Number(y.flag)-Number(x.flag)||Number(y.usable)-Number(x.usable))
+}
+
+// Ranking is practice priority. Flight descriptions are possibilities only.
+const causeChecks={
+ 'Backswing sway':'Does the trail hip slide sideways instead of turning back?',
+ 'Target-side lean at the top':'Check whether the hips slide away while the shoulders stay over the lead foot.',
+ 'Upper body drift':'Check whether reaching for a longer backswing pulls your chest off center.',
+ 'Hip slide':'See whether the lead hip keeps moving sideways as your turn slows.',
+ 'Early extension':'Does the trail hip move toward the ball before the lead hip turns back?',
+ 'Loss of posture':'Look for the knees straightening early and lifting the chest.',
+ 'Casting':'Check whether the wrists start to straighten as soon as the hands change direction.',
+ 'Over the top':'Check whether the shoulders turn first and push the hands outward in transition.'
+}
+const cueGuide={
+ 'Backswing sway':['hips','A shift away from the target can move the low point behind the ball.','Compare hip sway at the top across three swings and look for a smaller shift away from the target.'],
+ 'Target-side lean at the top':['side','Changing torso tilt may make strike height and launch less consistent.','Compare three slow turns and look for less target-side tilt at the top.'],
+ 'Upper body drift':['head','A moving upper body can make the strike location vary.','On three half swings, compare shoulder drift at the top with this clip.'],
+ 'Hip slide':['shift','Sliding through contact can change the starting line if the face arrives open or closed.','Compare hip travel at impact across three shots while keeping a balanced finish.'],
+ 'Early extension':['depth','Less room for your hands may move contact toward the heel or toe.','On three half swings, compare hip depth at impact with address. Aim for less movement toward the ball.'],
+ 'Loss of posture':['lean','A large change in forward bend can affect strike height.','Look for a smaller change in torso angle on three well-struck shots.'],
+ 'Casting':['','An early release can change low point and launch height.','Check the shaft on three swings. Compare the change in hinge from the top to halfway down.'],
+ 'Over the top':['','If the club cuts across the ball and the face is open to that path, the shot may fade or slice.','Compare the shaft angles at matching hand heights on three swings. Look for a smaller gap.']
+}
+export function coaching(data,report,checks){
+ const [a,,top,hit]=data.marks
+ const {camera,tempo,rows,tip,detail,drill,weak}=report
+ if(weak||!report.height)return [{
+  title:tip,severity:'High',confidence:'Low',why:detail,flight:'Flight cannot be inferred from this clip.',
+  drill,goal:'Confirm the view and all five markers on a steady recording.',from:a,to:hit
+ }]
+ const cues=[]
+ for(const {title,flag,usable,from,to,drill,evidence,club} of checks){
+  if(!flag||!usable||!cueGuide[title])continue
+  if(title==='Loss of posture'&&checks.some(c=>c.flag&&c.usable&&c.title==='Early extension'))continue
+  const [id,flight,goal]=cueGuide[title]
+  const row=rows.find(r=>r.id===id)
+  const confidence=club||!camera?.suggested||row?.to!==to?'Medium':row.confidence
+  if(confidence==='Low'||confidence==='Unavailable')continue
+  const strong=row?.limit&&Math.abs(row.n)>=1.5*row.limit
+  const severity=strong||title==='Early extension'||title==='Over the top'?'High':'Moderate'
+  cues.push({title,severity,confidence,why:evidence,cause:causeChecks[title],flight,drill,goal,from,to})
+ }
+ if(!cues.length&&checks.length&&checks.every(c=>!c.usable))return [{
+  title:'Check the tracking',severity:'High',confidence:'Low',why:'No swing checks have enough clear frames.',
+  flight:'Check the video before drawing conclusions about ball flight.',drill:practice.verify,
+  goal:'Review all five markers and confirm your camera angle.',from:a,to:hit
+ }]
+ if(tempo.status!=='In range'||!cues.length){
+  const focus=!cues.length&&rows.filter(r=>r.status==='Review').sort((a,b)=>b.priority-a.priority)[0]
+  const timing=tempo.status!=='In range'
+  cues.push({title:focus?tip:timing?tempo.status:'Repeat this rhythm',
+   severity:focus||timing?'Moderate':'Low',confidence:focus?focus.confidence:tempo.confidence,
+   why:focus?detail:tempo.text,flight:'Compare contact and starting line with your best shots using the same club.',
+   drill:focus?drill:practice.tempo,goal:focus?'Compare '+focus.name.toLowerCase()+' on three clean strikes.':
+    'Record three swings and compare the tempo ratios on your cleanest strikes.',
+   from:focus?focus.from:timing?top:a,to:focus?focus.to:hit})
+ }
+ const rank={High:3,Moderate:2,Low:1}
+ return cues.sort((a,b)=>rank[b.severity]-rank[a.severity]||Number(b.confidence==='High')-Number(a.confidence==='High'))
 }

@@ -22,6 +22,22 @@ The app opens with a sample swing and manually reviewed club markers. To see how
 
 For face-on video, set **Target in the video** to the direction of the shot on screen. It defaults to **Screen right**.
 
+## Recording settings
+
+Leave the camera and handedness on automatic or choose them yourself. Check the suggested angle and the target direction, especially with mirrored footage. If the camera view is unclear, Swingline asks you to choose. A moving camera or poor visibility can make some checks unavailable.
+
+Set **Video slowdown** to 1 for normal playback, even for high frame rate recordings. If a 120 fps recording plays back at 30 fps, enter 4. Use a constant slowdown throughout the selected swing. Trimming uses the source timeline. Reported durations use the corrected time.
+
+## Practice plan
+
+Start with the highest priority check. Use the frame buttons to inspect the movement before trying the drill. The plan suggests what might have caused it, how it could affect the shot and what to compare on your next swings. Confidence and priority are rule-based estimates. Ball flight is not measured.
+
+## Compare and History
+
+Analyze and save two swings in the same browser. In **Compare**, pick the two recordings and play or scrub through matching swing positions. Playback stretches each phase to the same length so you can compare positions. Use the measured times to compare speed. Similar camera positions make the skeleton, path and shaft comparisons more useful.
+
+In **History**, filter by club, check tempo consistency and recurring flags, and compare the last seven days with the previous seven. Choose **Mark best** to keep a swing as a personal reference.
+
 ## Swing checks
 
 Choose the camera angle you filmed from. For face-on video, confirm **Target in the video** under **Swing checks**. Use the two time buttons in a check to compare the actual frames. A **Possible** flag includes a rehearsal to try after you verify the movement. **Unclear** means the app could not assess that check. **No flag** only means the check did not trigger.
@@ -48,7 +64,7 @@ Open **Club tracking → Plane and release analysis** to compare shaft angles. I
 
 The tracked frame count shows how often the app found a club candidate. A high count can still include mistakes, especially with motion blur or a busy background. Swingline leaves some readings blank when it cannot identify contact or the shaft reliably.
 
-Measurements are 2D estimates from one camera. Swing plane uses the shaft angle visible on screen. Swingline does not measure clubface orientation or reconstruct a 3D club path. Treat swing fault flags as prompts to review the footage. Slow-motion exports can change reported times because the app uses the video's playback timeline.
+Measurements are 2D estimates from one camera. Swing plane uses the shaft angle visible on screen. Swingline does not measure clubface orientation or reconstruct a 3D club path. Treat swing fault flags as prompts to review the footage. For clips that change playback speed mid-swing, timing may be inaccurate.
 
 ## Save and share
 

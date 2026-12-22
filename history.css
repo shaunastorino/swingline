@@ -1,0 +1,26 @@
+.swingHistory{margin:20px 0 32px}
+.swingHistory .between,.historySwing{flex-wrap:wrap}
+.swingHistory label{display:flex;gap:8px;align-items:center;font-size:14px;color:var(--sub)}
+.swingHistory select{padding:8px 12px}
+.historyGrid{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:24px 36px;margin:20px 0 28px}
+.historyGrid section{border-top:1px solid var(--line);padding-top:16px}
+.historyGrid h3:not(:first-child){margin-top:20px}
+.swingHistory p{color:var(--sub);font-size:14px;margin-top:8px}
+.historyPlot svg{display:block;width:100%;height:auto;color:var(--green)}
+.historyValue{display:block;font-size:20px;margin-top:8px}
+.swingHistory strong{font-weight:600}
+.swingHistory table{width:100%;border-collapse:collapse;margin-top:8px;font-size:14px}
+.swingHistory th,.swingHistory td{text-align:right;padding:8px 4px;border-bottom:1px solid var(--line)}
+.swingHistory th{font-weight:500}
+.swingHistory th:first-child{text-align:left;padding-left:0}
+.historyLine{padding:8px 0;border-bottom:1px solid var(--line);font-size:14px}
+.historySwing{display:flex;align-items:center;gap:8px;padding:16px 0;border-bottom:1px solid var(--line)}
+.historySwing div{flex:1 1 240px;min-width:0;overflow-wrap:anywhere}
+.historySwing p{margin-top:4px}
+.historySwing button[aria-pressed=true]{background:var(--green);border-color:var(--green);color:white}
+.historySwing button[aria-pressed=true]:hover:not(:disabled){background:#104532}
+@media(max-width:760px){
+ .historyGrid{grid-template-columns:minmax(0,1fr);gap:20px}
+ .swingHistory table{font-size:13px}
+ .historySwing button{flex:auto}
+}

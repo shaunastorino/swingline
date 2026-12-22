@@ -1,6 +1,9 @@
-import {detect,luminance,analyzeClub,filterTrack,inclination,hinge} from './club.mjs?v=6'
-import {geometry,inspect} from './impact.mjs'
-import {findPhases,metrics,swingChecks,observations,names,hand,mid,good} from './engine.mjs?v=6'
+import {detect,luminance,analyzeClub,filterTrack,inclination,hinge} from './club.mjs?v=7'
+import {geometry,inspect} from './impact.mjs?v=7'
+import {seconds,realFrames,factor} from './timing.mjs?v=7'
+import {mountCompare} from './compare.mjs?v=7'
+import {renderHistory} from './history.mjs?v=7'
+import {cameraCheck,coaching,findPhases,metrics,swingChecks,observations,names,hand,mid,good} from './engine.mjs?v=7'
 import {icon} from './icons.mjs'
 const $=id=>document.getElementById(id), on=(id,fn)=>$(id).onclick=fn, show=(id,visible=true)=>$(id).hidden=!visible, txt=(id,s)=>$(id).textContent=s
 const v=$('movie'),src=$('source'),canvas=$('overlay'),c=canvas.getContext('2d'),dial=$('importer')
@@ -10,9 +13,9 @@ const clamp=(n,a,b)=>Math.min(b,Math.max(a,n))
 function toast(s){txt('toast',s);show('toast');clearTimeout(timer);timer=setTimeout(()=>show('toast',false),4400)}
 function popup(title,html){v.pause();txt('popTitle',title);$('content').innerHTML=html;$('popup').showModal()}
 document.querySelectorAll('.close').forEach(btn=>btn.onclick=()=>btn.closest('dialog').close())
-on('help',()=>popup('Filming guide','<p><b>Face-on</b><br>Place the phone at hand height, facing your chest and perpendicular to the target line. Use this view to check lateral sway.</p><p><b>Down the line</b><br>Position the phone behind your hands, pointing parallel to the target line. Use this view for posture and hip depth.</p><p><b>Capture one full swing</b><br>Keep your feet, head, hands and club in view. Use a stable camera, good light and a clear background. Include a short pause before takeaway and hold your finish.</p><p>Use standard-speed footage for time measurements. On slow-motion clips the times reflect video playback. H.264 MP4 works best.</p>'))
+on('help',()=>popup('Filming guide','<p><b>Face-on</b><br>Place the phone at hand height, facing your chest and perpendicular to the target line. Use this view to check lateral sway.</p><p><b>Down the line</b><br>Position the phone behind your hands, pointing parallel to the target line. Use this view for posture and hip depth.</p><p><b>Capture one full swing</b><br>Keep your feet, head, hands and club in view. Use a stable camera, good light and a clear background. Include a short pause before takeaway and hold your finish.</p><p>For a slow-motion export, enter the slowdown when you upload. A 120 fps recording exported at 30 fps uses 4×. A high-frame-rate file playing in real time uses 1×. Mixed-speed clips need a constant-speed export. H.264 MP4 works best.</p>'))
 on('info',()=>popup('Reading your swing',`
- <p><b>Tempo</b><br>Address to top divided by top to estimated impact. The green section is the backswing. The thin mark shows a 3:1 split, a <a href="https://www8.garmin.com/manuals/webhelp/truswing/EN-GB/GUID-CC3A61DE-E455-4192-9DA6-C8B0B4EC4A07.html" target="_blank" rel="noopener">full-swing reference</a>. Slow motion stretches the times.</p>
+ <p><b>Tempo</b><br>Address to top divided by top to estimated impact. The green section is the backswing. The thin mark shows a 3:1 split, a <a href="https://www8.garmin.com/manuals/webhelp/truswing/EN-GB/GUID-CC3A61DE-E455-4192-9DA6-C8B0B4EC4A07.html" target="_blank" rel="noopener">full-swing reference</a>. Durations use the slowdown you entered. The playback menu only changes how you watch.</p>
  <p><b>In range and Review</b><br>Swingline uses broad practice guides of 2.35–3.8 for tempo, up to 6% of setup height for head or hip movement at the marked positions, and up to 10° for forward tilt change. These are prompts to inspect the video. They are not tour averages or scores.</p>
  <p><b>Reference</b><br>Compare these readings with your best strikes from the same camera position and club. There is no fixed target. Left and right refer to the screen. Down the line, the direction toward the ball is estimated from your wrists at address.</p>
  <p><b>Swing checks</b><br>For face-on clips, set the target to the side of the screen where the ball should travel. Body checks compare two samples at address with two at the top or impact. Hip movement uses your ankle midpoint as a reference. Percentages use the distance from your nose to your ankles at setup. The checks use practice thresholds and cannot measure foot pressure or diagnose a fault. A camera that moves or sits off the target line can mislead them.</p>
@@ -47,11 +50,11 @@ function draw(){
  const {frames,marks,w,h,start,end}=data
  const t=clamp(v.currentTime,start,end),i=nearest(t),p=frames[i].p
  $('time').value=t;$('time').style.setProperty('--at',100*(t-start)/(end-start)+'%')
- txt('now',(t-start).toFixed(2))
+ txt('now',seconds(data,t))
  const current=marks.reduce((r,m,j)=>Math.abs(at(m)-t)<Math.abs(at(marks[r])-t)?j:r,0)
  const phases=['Address','Takeaway','Top of backswing','Impact estimate','Finish']
  if(data.notes){
-  txt('frameName',phases[current]);txt('frameTime',(at(marks[current])-start).toFixed(2)+' s')
+  txt('frameName',phases[current]);txt('frameTime',seconds(data,at(marks[current]))+' s')
   txt('frameNote',data.notes[current])
  }
  txt('phase',Math.abs(at(marks[current])-t)<.046?phases[current]:t<at(marks[0])?'Setup':t<at(marks[2])?'Backswing':t<at(marks[3])?'Downswing':'Follow-through')
@@ -131,6 +134,10 @@ function draw(){
  $('editClub').disabled=i<a||i>finish
 }
 function go(t){v.pause();v.currentTime=clamp(t,data.start,data.end);draw()}
+function focusPlayer(){
+ $('time').focus({preventScroll:true})
+ $('screen').scrollIntoView({block:'nearest'})
+}
 function step(n){go(at(clamp(nearest(v.currentTime)+n,0,data.frames.length-1)))}
 function loop(){
  draw()
@@ -177,6 +184,44 @@ function tone(status){
  return status==='In range'?'ok':status==='Reference'?'neutral':'review'
 }
 let clubReport,editIndex,points=[]
+function renderPlan(cues){
+ const plan=$('plan')
+ plan.replaceChildren()
+ for(const [rank,cue] of cues.entries()){
+  const group=document.createElement('details')
+  group.open=rank===0
+  group.innerHTML='<summary><span></span>'+icon('down')+'</summary><small></small>'
+  group.querySelector('span').textContent=(cues.length>1?(rank+1)+'. ':'')+cue.title
+  group.querySelector('small').textContent=cue.severity+' priority · '+cue.confidence+' confidence'
+  for(const [label,value] of [['',cue.why],['What to check',cue.cause],['Possible ball flight',cue.flight],['Drill',cue.drill],['Goal',cue.goal]]){
+   if(!value)continue
+   const p=document.createElement('p')
+   if(label){
+    const b=document.createElement('b')
+    b.textContent=label
+    p.append(b,' ')
+   }
+   p.append(value)
+   group.append(p)
+  }
+  const jump=document.createElement('div')
+  jump.className='jump'
+  for(const i of new Set([cue.from,cue.to])){
+   if(!Number.isInteger(i)||!data.frames[i])continue
+   const btn=document.createElement('button')
+   const j=data.marks.indexOf(i)
+   btn.textContent=(names[j]||'Frame')+' · '+seconds(data,at(i))+' s'
+   btn.onclick=()=>{
+    if(j>=0)$('marker').selectedIndex=j
+    $('pose').checked=$('guide').checked=$('shaft').checked=true
+    go(at(i));focusPlayer()
+   }
+   jump.append(btn)
+  }
+  if(jump.childElementCount)group.append(jump)
+  plan.append(group)
+ }
+}
 function renderChecks(checks){
  const flagged=checks.filter(row=>row.flag)
  const usable=checks.filter(row=>row.usable).length
@@ -192,7 +237,7 @@ function renderChecks(checks){
  for(const row of checks){
   const el=document.createElement('details')
   el.className='check'
-  el.open=row.flag&&row===flagged[0]
+  el.open=false
   el.innerHTML='<summary><span></span><small></small>'+icon('down')+'</summary><p></p>'
   el.querySelector('span').textContent=row.title
   el.querySelector('small').textContent=!row.usable?'Unclear':row.flag?'Possible':'No flag'
@@ -202,7 +247,7 @@ function renderChecks(checks){
    jump.className='jump'
    for(const [label,i] of [[row.first,row.from],[row.last,row.to]]){
     const btn=document.createElement('button')
-    btn.textContent=label+' · '+(at(i)-data.start).toFixed(2)+' s'
+    btn.textContent=label+' · '+seconds(data,at(i))+' s'
     btn.setAttribute('aria-label','Show '+label+' for '+row.title)
     btn.onclick=()=>{
      $(row.club?'shaft':'guide').checked=true
@@ -210,23 +255,19 @@ function renderChecks(checks){
      const j=data.marks.indexOf(i)
      if(j>=0)$('marker').selectedIndex=j
      go(at(i))
-     $('screen').scrollIntoView({block:'nearest'})
+     focusPlayer()
     }
     jump.append(btn)
    }
    el.append(jump)
   }
-  if(row.flag){
-   const drill=document.createElement('p')
-   drill.textContent=row.drill
-   el.append(drill)
-  }
+
   $(row.flag?'flags':'otherList').append(el)
  }
 }
 function renderClub(report=metrics(data)){
  clubReport=analyzeClub(data)
- const {count,total,rows,insight,face,flag}=clubReport
+ const {count,total,rows,insight,face,flag,track}=clubReport
  txt('coverage',count+' of '+total+' frames')
  show('targetField',face)
  $('target').value=data.target||'right'
@@ -236,18 +277,22 @@ function renderClub(report=metrics(data)){
   el.innerHTML='<summary><span></span><strong></strong>'+icon('down')+'</summary><p></p>'
   el.querySelector('span').textContent=title
   el.querySelector('strong').textContent=value
-  el.querySelector('p').textContent=note
+  const quality=track[i]?.quality
+  const reliability=value==='—'?'Unavailable':report.weak||quality==='estimated'?'Low confidence':
+   quality==='manual'?'Manually marked':quality==='reviewed'?'Reviewed sample':'Estimated'
+  el.querySelector('p').textContent=reliability+' · '+note
   if(i!=null){
    const btn=document.createElement('button')
    btn.className='plain'
-   btn.textContent='View frame · '+(at(i)-data.start).toFixed(3)+' s'
-   btn.onclick=()=>{go(at(i));$('shaft').checked=true;draw();$('screen').scrollIntoView({block:'nearest'})}
+   btn.textContent='View frame · '+seconds(data,at(i),3)+' s'
+   btn.onclick=()=>{go(at(i));$('shaft').checked=true;draw();focusPlayer()}
    el.append(btn)
   }else el.querySelector('p').textContent+=' Mark a frame when the hands are halfway between address and the top.'
   $('clubRows').append(el)
  }
  const checks=swingChecks(data,report,clubReport)
  renderChecks(checks)
+ renderPlan(coaching(data,report,checks))
  const uncertain=report.weak||!report.height||(flag&&!checks.some(row=>row.club&&row.usable))
  txt('clubInsight',uncertain?'Check the framing, timing and shaft markers before evaluating the club.':count?insight:'No reliable shaft lines found. Mark frames by hand or analyze the clip again with the club in view.')
  $('clubInsight').classList.toggle('warning',flag&&!uncertain)
@@ -298,7 +343,7 @@ function reviewImpact(){
  const manual=marks[3]!==original[3]
  const ball=impact?.method==='ball'&&!manual
  const label=manual?'Manual':demo?'Reviewed sample':ball?'Ball departure':'Wrist estimate'
- const timing=(at(marks[3])-start).toFixed(3)+' s'
+ const timing=seconds(data,at(marks[3]),3)+' s'
  txt('impactTitle','Impact · '+timing)
  txt('impactNote',label+(manual||demo?'': ' · '+(impact?.confidence||'Low')+' confidence')+'. '+
   (manual?'You set this marker. Reset restores the original estimate.':
@@ -310,23 +355,28 @@ function reviewImpact(){
   for(const [key,t] of [['before',impact.previous],['after',impact.t]]){
    const btn=$(key)
    btn.querySelector('img').src=impact[key]
-   btn.querySelector('span').textContent=(key==='before'?'Before':'Departure')+' · '+(t-start).toFixed(3)+' s'
-   btn.onclick=()=>{go(t);$('screen').scrollIntoView({block:'nearest'})}
+   btn.querySelector('span').textContent=(key==='before'?'Before':'Departure')+' · '+seconds(data,t,3)+' s'
+   btn.onclick=()=>{go(t);focusPlayer()}
   }
  }
 }
-on('jumpImpact',()=>{$('marker').selectedIndex=3;go(at(data.marks[3]));$('screen').scrollIntoView({block:'nearest'})})
+on('jumpImpact',()=>{$('marker').selectedIndex=3;go(at(data.marks[3]));focusPlayer()})
 function numbers(){
  reviewImpact()
- const report=metrics(data), {tempo,rows,tip,detail,drill,positive}=report
+ const report=metrics(data), {tempo,rows,positive,camera}=report
+ txt('recordLabel','Recording settings · '+(data.handedness==='right'?'Right-handed':data.handedness==='left'?'Left-handed':'Auto hand')+' · '+(data.speedFactor>1?data.speedFactor+'× slowdown':'Real time'))
+ txt('viewHint',camera.suggested?'Detected view · '+camera.suggested:'Use the filming guide to check your camera angle.')
+ txt('cameraNote',camera.warning)
+ show('cameraNote',!!camera.warning)
+ txt('angle',data.view)
  renderClub(report)
  data.notes=observations(data,report)
  const {back,down}=tempo
  $('numbers').innerHTML=`
   <div class="tempo"><strong>${tempo.value}</strong><span class="${tone(tempo.status)}">${tempo.status}</span></div>
   <div class="bar"><i style="flex:${back}"></i><i style="flex:${down}"></i></div>
-  <div class="timepair"><span>Backswing <b>${back.toFixed(2)} s</b></span><span>Downswing <b>${down.toFixed(2)} s</b></span></div>
-  <p>${tempo.text}</p>`
+  <div class="timepair"><span>Backswing <b>${(back/factor(data.speedFactor)).toFixed(2)} s</b></span><span>Downswing <b>${(down/factor(data.speedFactor)).toFixed(2)} s</b></span></div>
+  <p>${tempo.text}</p><small>${tempo.confidence} timing confidence</small>`
  txt('rangeNote',report.weak?'Check markers':'2D estimates')
  $('readings').replaceChildren()
  for(const row of rows){
@@ -335,7 +385,7 @@ function numbers(){
   const range=row.limit?'Practice guide: up to '+row.limit+row.unit+' change.':'Use a clean strike with the same club as your baseline.'
   el.className='reading '+tone(row.status)
   el.innerHTML=`<summary><span>${row.name}</span>${trace(row.series)}<strong>${row.value}</strong><span class="status">${row.status}</span>${icon('down')}</summary>
-   <div class="explain"><p>${row.detail}</p>
+   <div class="explain"><small>Confidence · ${row.confidence}</small><p>${row.detail}</p>
    <small>${row.status==='Reference'||row.status==='In range'||row.status==='Review'?range:'Check tracking before comparing swings.'}</small>
    <div class="jump"><button type="button">${label(row.from)}</button><span>→</span><button type="button">${label(row.to)}</button></div></div>`
   el.querySelectorAll('button').forEach((button,j)=>{
@@ -345,12 +395,11 @@ function numbers(){
     if(data.marks.includes(frame))$('marker').selectedIndex=data.marks.indexOf(frame)
     $('guide').checked=true
     go(at(frame))
-    $('screen').scrollIntoView({block:'nearest'})
+    focusPlayer()
    }
   })
   $('readings').append(el)
  }
- txt('tip',tip);txt('detail',detail);txt('drill',drill);$('practice').open=false
  txt('positive',positive||'');show('positive',Boolean(positive)&&!report.weak)
 }
 async function makeThumbs(){
@@ -360,7 +409,7 @@ async function makeThumbs(){
  const cv=document.createElement('canvas');cv.width=300;cv.height=182
  names.forEach((name,j)=>{
   const b=document.createElement('button');b.className='thumb';const im=document.createElement('img');im.alt='';im.src=local.thumbs?.[j]||'data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs='
-  const stamp=document.createElement('small');stamp.textContent=(at(local.marks[j])-local.start).toFixed(2)+' s';b.append(im,name,stamp);b.onclick=()=>{go(at(data.marks[j]));$('marker').selectedIndex=j}
+  const stamp=document.createElement('small');stamp.textContent=seconds(local,at(local.marks[j]))+' s';b.append(im,name,stamp);b.onclick=()=>{go(at(data.marks[j]));$('marker').selectedIndex=j}
   $('thumbs').append(b);btns.push(im)
  })
  draw()
@@ -389,9 +438,57 @@ function resize(){
 }
 window.addEventListener('resize',resize)
 document.addEventListener('fullscreenchange',resize)
-function workspace(){
- show('workspace');show('saved',false);resize();$('library').classList.remove('active');$('analyzer').classList.add('active')
+const pages={analyzer:'workspace',compare:'comparison',history:'progressView',library:'saved'}
+let stopCompare,pageVersion=0
+function navigate(page){
+ pageVersion++
+ v.pause()
+ stopCompare?.();stopCompare=null
+ $('comparisonBody').replaceChildren()
+ $('historyBody').replaceChildren()
+ $('list').replaceChildren()
+ for(const [key,id] of Object.entries(pages)){
+  show(id,key===page)
+  $(key).classList.toggle('active',key===page)
+  if(key===page)$(key).setAttribute('aria-current','page')
+  else $(key).removeAttribute('aria-current')
+ }
+ window.scrollTo(0,0)
+ return pageVersion
 }
+function workspace(){navigate('analyzer');resize()}
+on('analyzer',workspace)
+on('historyAdd',promptUpload)
+on('compareAdd',promptUpload)
+function review(item){openSwing(item).catch(e=>toast(e.message))}
+async function toggleBest(item){
+ const best=!item.best
+ try{
+  await db('put',{...item,best})
+  if(data?.key===item.key)data.best=best
+  if(!$('progressView').hidden)dashboard('history',true)
+  else if(!$('saved').hidden)library()
+ }catch{toast('Could not update your personal best.')}
+}
+async function dashboard(page,refresh=false){
+ const version=refresh?++pageVersion:navigate(page)
+ const root=$(page==='history'?'historyBody':'comparisonBody')
+ if(!refresh)root.textContent='Loading saved swings…'
+ try{
+  const items=(await db('getAll')).reverse()
+  if(version!==pageVersion)return
+  if(!refresh)root.replaceChildren()
+  if(page==='history')renderHistory(root,items,toggleBest,review)
+  else if(items.length<2){
+   root.innerHTML='<section class="panel"><h2>Compare two saved swings</h2><p>Upload a swing, analyze it and choose Save swing. Repeat with a second clip, ideally using the same camera angle and club.</p></section>'
+  }else stopCompare=mountCompare(root,items)
+ }catch(e){
+  console.error(e)
+  if(version===pageVersion)root.textContent='Could not load saved swings. Check browser storage and try again.'
+ }
+}
+on('history',()=>dashboard('history'))
+on('compare',()=>dashboard('compare'))
 async function openSwing(item){
  v.pause();preparing=true
  const url=item.file?URL.createObjectURL(item.file):sampleUrl
@@ -401,11 +498,14 @@ async function openSwing(item){
  currentUrl=item.file?url:null
  data=item;savedKey=item.key
  $('otherChecks').open=false
+ $('reviewHand').value=item.handedness||'auto'
+ $('reviewView').value=item.view
+ $('recording').open=false
  workspace();show('editor',false);show('sample',!item.demo);show('save',!item.demo)
  $('save').innerHTML=icon('save')+(item.key?'Update swing':'Save swing')
  txt('tag',item.demo?'Sample swing':item.key?'Saved swing':'Your swing')
  txt('club',data.club);txt('angle',data.view)
- txt('total',(item.end-item.start).toFixed(2));txt('duration',$('total').textContent+' s')
+ txt('total',seconds(item,item.end));txt('duration',$('total').textContent+' s')
  canvas.width=item.w*2;canvas.height=item.h*2;c.setTransform(2,0,0,2,0,0)
  $('screen').style.aspectRatio=String(clamp(item.w/item.h, .98,1.96))
  resize()
@@ -424,7 +524,8 @@ on('set',()=>{
  data.marks[j]=i;data.thumbs=null;numbers();makeThumbs();toast(names[j]+' updated.')
 })
 on('reset',()=>{data.marks=data.original.slice();data.thumbs=null;numbers();makeThumbs();go(at(data.marks[2]))})
-on('analyzer',workspace)
+$('reviewView').onchange=()=>{data.view=$('reviewView').value;numbers();draw()}
+$('reviewHand').onchange=()=>{data.handedness=$('reviewHand').value;numbers();draw()}
 function demo(){return openSwing({...sample,marks:sample.original.slice()}).catch(e=>toast(e.message))}
 on('sample',demo)
 function busy(b){show('busy',b);show('form',!b);txt('error','')}
@@ -486,16 +587,27 @@ function clearPreview(){
  if(previewUrl)URL.revokeObjectURL(previewUrl)
  previewUrl=null;file=null;show('review',false);show('drop');$('analyze').disabled=true;$('file').value=''
 }
-function promptUpload(){v.pause();busy(false);clearPreview();dial.showModal()}
+function promptUpload(){v.pause();
+ if(!$('comparison').hidden){
+  const playing=$('comparisonBody').querySelector('.cmp-controls button')
+  if(playing?.textContent==='Pause')playing.click()
+ }
+ busy(false);clearPreview();dial.showModal()}
 on('upload',promptUpload);on('again',promptUpload)
-dial.onclose=()=>{job++;clearPreview()}
+let pendingSwing
+dial.onclose=()=>{job++;pendingSwing=null;show('confirmView',false);clearPreview()}
+for(const btn of $('confirmView').querySelectorAll('button'))btn.onclick=async()=>{
+ if(!pendingSwing)return
+ pendingSwing.view=btn.textContent
+ try{await openSwing(pendingSwing);dial.close()}catch(e){txt('error',e.message)}
+}
 on('drop',()=>$('file').click());on('replace',()=>$('file').click())
 $('file').onchange=e=>{if(e.target.files[0])choose(e.target.files[0])}
 on('try',async()=>{
  try{
   const res=await fetch(sampleUrl)
   const blob=await res.blob()
-  $('view').value='Face-on';$('type').value='Driver'
+  $('view').value='Face-on';$('type').value='Driver';$('factor').value=1;$('handedness').value='auto'
   await choose(new File([blob],sampleUrl,{type:blob.type}),true)
  }catch{txt('error','Could not open the sample. Choose a video from your device.')}
 })
@@ -525,7 +637,7 @@ window.addEventListener('dragover',e=>{
 window.addEventListener('dragleave',e=>{if(!e.relatedTarget)show('veil',false)})
 window.addEventListener('drop',e=>{
  e.preventDefault();show('veil',false)
- if(!e.dataTransfer.files.length||$('popup').open||!$('busy').hidden&&dial.open)return
+ if(!e.dataTransfer.files.length||$('popup').open||pendingSwing||!$('busy').hidden&&dial.open)return
  if(!dial.open)promptUpload()
  choose(e.dataTransfer.files[0])
 })
@@ -537,6 +649,8 @@ async function model(){
 }
 on('analyze',analyze)
 async function analyze(){
+ let speedFactor
+ try{speedFactor=factor($('factor').value)}catch(e){return txt('error',e.message)}
  const start=+$('start').value,end=Math.min(+$('end').value,src.duration),len=end-start
  if(start<0||!Number.isFinite(len)||len<.599||len>12.001||!$('start').value||!$('end').value)return txt('error','Choose a range of 0.6 to 12 seconds within this video.')
  src.pause()
@@ -545,7 +659,7 @@ async function analyze(){
  const input=document.createElement('canvas'),scale=Math.min(1,768/Math.max(src.videoWidth,src.videoHeight))
  const w=input.width=Math.round(src.videoWidth*scale),h=input.height=Math.round(src.videoHeight*scale)
  const ctx=input.getContext('2d',{alpha:false,willReadFrequently:true}),frames=[]
- const count=clamp(Math.ceil(len*40),24,280)
+ const count=clamp(Math.ceil(len*40/speedFactor),24,280)
  let tracker,reference,setupHand
  const clubName=$('type').value
  function trackClub(p){
@@ -573,7 +687,7 @@ async function analyze(){
    }
   }
   if(id!==job)return
-  const marks=findPhases(frames)
+  const marks=findPhases(realFrames(frames,speedFactor))
   let impact
   if(ball){
    txt('status','Checking ball departure…')
@@ -583,7 +697,7 @@ async function analyze(){
    const box=geometry(src.videoWidth,src.videoHeight,ball,height)
    try{
     if(!Number.isFinite(height)||height<50)throw Error('Scale unavailable')
-    impact=await inspect(src,box,frames[hit].t,frames[top].t,frames[finish].t,seek,()=>id===job)
+    impact=await inspect(src,box,frames[hit].t,frames[top].t,frames[finish].t,seek,()=>id===job,speedFactor)
     if(id!==job)return
     if(impact.method==='ball'){
      const {side,x,y}=box
@@ -614,7 +728,14 @@ async function analyze(){
   }
   filterTrack(frames,marks).forEach((q,i)=>frames[i].shaft=q)
   txt('status','Building your breakdown…')
-  await openSwing({file,impact,ball,frames,marks,original:marks.slice(),start,end,w,h,club:$('type').value,view:$('view').value})
+  const item={file,impact,ball,frames,marks,original:marks.slice(),start,end,w,h,club:clubName,speedFactor,handedness:$('handedness').value}
+  item.view=$('view').value==='auto'?cameraCheck(item).suggested:$('view').value
+  if(!item.view){
+   pendingSwing=item
+   busy(false);show('form',false);show('confirmView')
+   return
+  }
+  await openSwing(item)
   if(id===job)dial.close()
  }catch(e){if(id===job){busy(false);txt('error',e.message||'Unable to analyze this swing. Try another clip.')}}finally{tracker?.close()}
 }
@@ -643,10 +764,11 @@ on('save',async()=>{
  }catch{toast('Could not save. Check available browser storage.')}finally{$('save').disabled=false}
 })
 async function library(){
- v.pause();show('workspace',false);show('saved');$('analyzer').classList.remove('active');$('library').classList.add('active')
+ const version=navigate('library')
  const list=$('list');list.replaceChildren()
  try{
   const items=(await db('getAll')).reverse()
+  if(version!==pageVersion)return
   if(!items.length)list.innerHTML='<section class="panel"><div><h3>No saved swings yet</h3><p>Upload a clip and choose Save swing after the analysis.</p></div></section>'
   for(const item of items){
    const row=document.createElement('div');row.className='panel'
@@ -654,12 +776,17 @@ async function library(){
    if(item.thumbs)row.firstChild.src=item.thumbs[2];else row.firstChild.hidden=true
    row.querySelector('strong').textContent=item.file.name
    row.querySelector('p').textContent=[item.club,item.view,metrics(item).tempo.value+' tempo',new Date(item.key).toLocaleDateString()].join(' · ')
-   row.querySelector('button').onclick=()=>openSwing(item).catch(e=>toast(e.message))
+   row.querySelector('button').onclick=()=>review(item)
+   const best=document.createElement('button')
+   best.textContent=item.best?'★ Personal best':'☆ Mark best'
+   best.setAttribute('aria-pressed',String(!!item.best))
+   best.onclick=()=>toggleBest(item)
+   row.insertBefore(best,row.lastChild)
    row.lastChild.onclick=()=>{
     popup('Delete saved swing?','<p>This removes the clip and report from this browser. Your original video file is unchanged.</p><br><button id="confirm">Delete saved copy</button>')
     on('confirm',async()=>{
      $('popup').close()
-     try{await db('delete',item.key);if(item.key===savedKey){savedKey=null;delete data.key;txt('tag','Your swing');$('save').innerHTML=icon('save')+'Save swing'}library()}catch{toast('Could not remove the saved copy.')}
+     try{await db('delete',item.key);if(item.key===savedKey){savedKey=null;delete data.key;delete data.best;txt('tag','Your swing');$('save').innerHTML=icon('save')+'Save swing'}library()}catch{toast('Could not remove the saved copy.')}
     })
    }
    list.append(row)

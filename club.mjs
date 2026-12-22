@@ -1,4 +1,4 @@
-import {hand,mid,good} from './engine.mjs'
+import {hand,mid,good} from './engine.mjs?v=7'
 
 const deg=180/Math.PI
 const distance=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1])
@@ -99,6 +99,12 @@ export function filterTrack(frames,marks){
   const maxTurn=i<top?55:105
   const adjacent=[i-1,i+1].filter(k=>k>=a&&k<=f&&raw[k])
   if(!adjacent.some(k=>turn(shaftAngle(q),shaftAngle(raw[k]))<maxTurn))return null
+  // A fast downswing can legitimately rotate through a large angle.
+  // Reject single-frame detours that immediately return to the same line.
+  if(i>top && i<hit && adjacent.length===2){
+   const before=shaftAngle(raw[i-1]),after=shaftAngle(raw[i+1])
+   if(turn(before,after)<25 && Math.min(turn(before,shaftAngle(q)),turn(after,shaftAngle(q)))>55)return null
+  }
   if(i<top && adjacent.length===2 && turn(shaftAngle(raw[i-1]),shaftAngle(raw[i+1]))>90)return null
   if(i>hit && !adjacent.some(k=>turn(shaftAngle(q),shaftAngle(raw[k]))<75))return null
   return q
@@ -122,7 +128,9 @@ export function analyzeClub(data){
  const [a,,top,hit,f]=marks,base=frames[a].p
  const face=view==='Face-on'
  const target=data.target==='left'?-1:1
- const elbow=(base[11][0]-base[12][0])*target>0?13:14
+ // Right-handed golfers lead with the left arm (MediaPipe elbow 13).
+ const elbow=data.handedness==='right'?13:data.handedness==='left'?14:
+  (base[11][0]-base[12][0])*target>0?13:14
  const track=frames.map((_,i)=>i>=a&&i<=f?clubAt(data,i):null)
  const count=track.filter(Boolean).length
  const halfway=(from,to)=>{
