@@ -22,6 +22,26 @@ The app opens with a sample swing and manually reviewed club markers. To see how
 
 For face-on video, set **Target in the video** to the direction of the shot on screen. It defaults to **Screen right**.
 
+## Swing checks
+
+Choose the camera angle you filmed from. For face-on video, confirm **Target in the video** under **Swing checks**. Use the two time buttons in a check to compare the actual frames. A **Possible** flag includes a rehearsal to try after you verify the movement. **Unclear** means the app could not assess that check. **No flag** only means the check did not trigger.
+
+| View | What Swingline looks for |
+| --- | --- |
+| Face-on | Upper body drift, backswing sway, target-side lean at the top, hip slide and casting |
+| Down the line | Early extension, loss of posture and an over-the-top move |
+
+Body checks compare two adjacent samples at each end of the movement. Lateral distances here use the ankle midpoint as a reference, so they can differ from the screen distances in **Movement**. Percentages use nose-to-ankle height at setup. Use a fixed camera and include your feet.
+
+The following thresholds are experimental practice guides. They have not been validated as coaching standards.
+
+- **Upper body drift** requires the nose and shoulder center to travel in the same direction by more than 6% and 3% respectively. **Backswing sway** requires hip movement of more than 6% away from the target.
+- **Target-side lean** requires over 10° of projected torso tilt toward the target and a change of over 10° since address. **Hip slide** requires a shift toward the target of over 10% from address and over 6% from the top.
+- **Early extension** requires more than 6% hip movement toward the ball together with over 5° of straightening. **Loss of posture** checks for more than 10° of change in forward bend.
+- **Casting** checks for a projected hinge decrease of over 35° with less than 45° remaining halfway down. **Over the top** requires the shaft to steepen by over 8° and its midpoint to move over 6% toward the ball at similar hand heights.
+
+Changing the target, editing the club or moving a key position updates the checks. Save the swing to keep your edits.
+
 ## Check the tracking
 
 Open **Club tracking → Plane and release analysis** to compare shaft angles. If the line misses the club, pause on that frame and choose **Edit club**. Tap the grip between your hands, then the point where the shaft meets the clubhead. Select **Apply**. Use **Hide frame** when the club is obscured or **Reset frame** to undo a correction.

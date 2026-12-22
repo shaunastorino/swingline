@@ -1,6 +1,6 @@
-import {detect,luminance,analyzeClub,filterTrack,inclination,hinge} from './club.mjs'
+import {detect,luminance,analyzeClub,filterTrack,inclination,hinge} from './club.mjs?v=6'
 import {geometry,inspect} from './impact.mjs'
-import {findPhases,metrics,observations,names,hand,mid,good} from './engine.mjs?v=2'
+import {findPhases,metrics,swingChecks,observations,names,hand,mid,good} from './engine.mjs?v=6'
 import {icon} from './icons.mjs'
 const $=id=>document.getElementById(id), on=(id,fn)=>$(id).onclick=fn, show=(id,visible=true)=>$(id).hidden=!visible, txt=(id,s)=>$(id).textContent=s
 const v=$('movie'),src=$('source'),canvas=$('overlay'),c=canvas.getContext('2d'),dial=$('importer')
@@ -15,6 +15,7 @@ on('info',()=>popup('Reading your swing',`
  <p><b>Tempo</b><br>Address to top divided by top to estimated impact. The green section is the backswing. The thin mark shows a 3:1 split, a <a href="https://www8.garmin.com/manuals/webhelp/truswing/EN-GB/GUID-CC3A61DE-E455-4192-9DA6-C8B0B4EC4A07.html" target="_blank" rel="noopener">full-swing reference</a>. Slow motion stretches the times.</p>
  <p><b>In range and Review</b><br>Swingline uses broad practice guides of 2.35–3.8 for tempo, up to 6% of setup height for head or hip movement at the marked positions, and up to 10° for forward tilt change. These are prompts to inspect the video. They are not tour averages or scores.</p>
  <p><b>Reference</b><br>Compare these readings with your best strikes from the same camera position and club. There is no fixed target. Left and right refer to the screen. Down the line, the direction toward the ball is estimated from your wrists at address.</p>
+ <p><b>Swing checks</b><br>For face-on clips, set the target to the side of the screen where the ball should travel. Body checks compare two samples at address with two at the top or impact. Hip movement uses your ankle midpoint as a reference. Percentages use the distance from your nose to your ankles at setup. The checks use practice thresholds and cannot measure foot pressure or diagnose a fault. A camera that moves or sits off the target line can mislead them.</p>
  <p><b>Reading the traces</b><br>Each line tracks one change over its own time interval and scale. The dashed line is the starting position. The dot marks the end. An upward trace means rightward, higher or greater tilt. Values use a three-sample median where possible.</p>
  <p><b>Verify</b><br>Gaps, unclear landmarks or too few downswing samples can distort the result. A marked ball lets us check for a lasting change near the wrist estimate. Confidence describes the visual evidence, not an exact contact time. The scan checks a full-resolution crop up to 240 times per second of playback. Fast motion can fall between frames. Use Edit markers to correct it. Body rotation, camera movement and occlusion affect 2D estimates. The camera cannot measure foot pressure, ball flight or clubface angle.</p>`))
 on('about',()=>popup('About Swingline','<p>Video frames are processed in this browser with <a href="vendor/LICENSE.txt">MediaPipe Pose Landmarker Lite</a>. Swingline estimates swing positions from your wrist path and optional ball mark, then applies simple coaching rules. These are practice suggestions, not a professional assessment.</p><p>The app does not measure ball flight, club speed or precise face angle. Verify the key frames before comparing swings.</p><p>Save swing stores a copy of the original video and analysis only in this browser. Use Saved swings to delete copies.</p><p>Sample video by <a href="https://www.pexels.com/video/5200681/" target="_blank" rel="noopener">Luke Yanko on Pexels</a>, cropped and trimmed. Sample markers and club positions were reviewed by hand. For automatic tracking, use Upload swing and try the sample video. Place the camera on a fixed support and keep the entire club in frame. <a href="vendor/font-license.txt">DM Sans</a>.</p>'))
@@ -176,7 +177,54 @@ function tone(status){
  return status==='In range'?'ok':status==='Reference'?'neutral':'review'
 }
 let clubReport,editIndex,points=[]
-function renderClub(){
+function renderChecks(checks){
+ const flagged=checks.filter(row=>row.flag)
+ const usable=checks.filter(row=>row.usable).length
+ txt('checkCount',usable?flagged.length+' to review':'Check tracking')
+ txt('checkNote',!checks.length?'Check your markers and keep your head and feet in view. The tracking is too uncertain for swing checks.':
+  !usable?'Open the checks below to see which frames need attention.':
+  (flagged.length?'Compare the highlighted frames before changing your swing.':'No clear flags in the checks we could assess.')+
+  ' '+usable+' of '+checks.length+' checks available. These are 2D estimates.')
+ $('flags').replaceChildren()
+ $('otherList').replaceChildren()
+ show('otherChecks',checks.length>flagged.length)
+ txt('otherLabel',flagged.length?'Other checks':'View checks')
+ for(const row of checks){
+  const el=document.createElement('details')
+  el.className='check'
+  el.open=row.flag&&row===flagged[0]
+  el.innerHTML='<summary><span></span><small></small>'+icon('down')+'</summary><p></p>'
+  el.querySelector('span').textContent=row.title
+  el.querySelector('small').textContent=!row.usable?'Unclear':row.flag?'Possible':'No flag'
+  el.querySelector('p').textContent=row.evidence
+  if(row.usable){
+   const jump=document.createElement('div')
+   jump.className='jump'
+   for(const [label,i] of [[row.first,row.from],[row.last,row.to]]){
+    const btn=document.createElement('button')
+    btn.textContent=label+' · '+(at(i)-data.start).toFixed(2)+' s'
+    btn.setAttribute('aria-label','Show '+label+' for '+row.title)
+    btn.onclick=()=>{
+     $(row.club?'shaft':'guide').checked=true
+     $(row.club?'headPath':'pose').checked=true
+     const j=data.marks.indexOf(i)
+     if(j>=0)$('marker').selectedIndex=j
+     go(at(i))
+     $('screen').scrollIntoView({block:'nearest'})
+    }
+    jump.append(btn)
+   }
+   el.append(jump)
+  }
+  if(row.flag){
+   const drill=document.createElement('p')
+   drill.textContent=row.drill
+   el.append(drill)
+  }
+  $(row.flag?'flags':'otherList').append(el)
+ }
+}
+function renderClub(report=metrics(data)){
  clubReport=analyzeClub(data)
  const {count,total,rows,insight,face,flag}=clubReport
  txt('coverage',count+' of '+total+' frames')
@@ -198,8 +246,11 @@ function renderClub(){
   }else el.querySelector('p').textContent+=' Mark a frame when the hands are halfway between address and the top.'
   $('clubRows').append(el)
  }
- txt('clubInsight',count?insight:'No reliable shaft lines found. Mark frames by hand or analyze the clip again with the club in view.')
- $('clubInsight').classList.toggle('warning',flag)
+ const checks=swingChecks(data,report,clubReport)
+ renderChecks(checks)
+ const uncertain=report.weak||!report.height||(flag&&!checks.some(row=>row.club&&row.usable))
+ txt('clubInsight',uncertain?'Check the framing, timing and shaft markers before evaluating the club.':count?insight:'No reliable shaft lines found. Mark frames by hand or analyze the clip again with the club in view.')
+ $('clubInsight').classList.toggle('warning',flag&&!uncertain)
 }
 $('target').onchange=()=>{data.target=$('target').value;renderClub();draw()}
 const still=$('clubStill')
@@ -266,9 +317,9 @@ function reviewImpact(){
 }
 on('jumpImpact',()=>{$('marker').selectedIndex=3;go(at(data.marks[3]));$('screen').scrollIntoView({block:'nearest'})})
 function numbers(){
- renderClub()
  reviewImpact()
  const report=metrics(data), {tempo,rows,tip,detail,drill,positive}=report
+ renderClub(report)
  data.notes=observations(data,report)
  const {back,down}=tempo
  $('numbers').innerHTML=`
@@ -349,6 +400,7 @@ async function openSwing(item){
  if(currentUrl)URL.revokeObjectURL(currentUrl)
  currentUrl=item.file?url:null
  data=item;savedKey=item.key
+ $('otherChecks').open=false
  workspace();show('editor',false);show('sample',!item.demo);show('save',!item.demo)
  $('save').innerHTML=icon('save')+(item.key?'Update swing':'Save swing')
  txt('tag',item.demo?'Sample swing':item.key?'Saved swing':'Your swing')

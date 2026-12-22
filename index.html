@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Swingline · Golf swing analyzer</title>
-<link rel="stylesheet" href="style.css?v=5">
+<link rel="stylesheet" href="style.css?v=6">
 <link rel="icon" href="logo.svg">
 </head>
 <body>
@@ -36,7 +36,6 @@
 <div class="clubLegend"><span>Backswing</span><span>Downswing</span><small id="coverage"></small></div>
 <p id="currentClub"></p>
 <details id="clubReport"><summary>Plane and release analysis<i data-i="down"></i></summary>
-<label id="targetField">Target in the video <select id="target"><option value="right">Screen right</option><option value="left">Screen left</option></select></label>
 <div id="clubRows"></div>
 <p id="clubInsight"></p>
 <small id="clubCaveat">These are 2D projections. Plane uses shaft inclination, not a 3D swing plane. Gaps mean the tracker lost the shaft. Check the grip and head before relying on a reading.</small>
@@ -56,6 +55,13 @@
 <div class="actions"><select id="marker" aria-label="Marker"></select><button id="set" class="primary">Set marker</button><button id="reset">Reset</button></div></div>
 </div>
 <aside>
+<section id="checks" aria-labelledby="checksTitle">
+<div class="between"><h2 id="checksTitle">Swing checks</h2><span id="checkCount" role="status"></span></div>
+<label id="targetField">Target in the video <select id="target"><option value="right">Screen right</option><option value="left">Screen left</option></select></label>
+<p id="checkNote"></p>
+<div id="flags"></div>
+<details id="otherChecks"><summary><span id="otherLabel"></span><i data-i="down"></i></summary><div id="otherList"></div></details>
+</section>
 <section class="metrics">
 <div class="between"><h2>Tempo</h2><button class="icon" aria-label="About these metrics" id="info"><i data-i="info"></i></button></div>
 <div id="numbers"></div>
@@ -105,4 +111,4 @@
 <p id="error" role="alert"></p></dialog>
 <dialog id="popup"><div class="between"><h2 id="popTitle"></h2><button class="icon close" aria-label="Close"><i data-i="x"></i></button></div><div id="content"></div></dialog>
 <div id="toast" role="status" hidden></div><div id="veil" hidden>Drop a swing video</div>
-<script type="module" src="app.mjs?v=4"></script></body></html>
+<script type="module" src="app.mjs?v=6"></script></body></html>

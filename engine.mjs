@@ -245,3 +245,65 @@ export function observations({frames,marks,view},report=metrics({frames,marks,vi
   'Your hands finished '+pct(dist(hand(finish),hand(base)))+' of your setup height from address. Play the rest of the clip to check whether you held your balance.'
  ]
 }
+
+// Conservative practice cues, not population norms. Compare consecutive
+// frames against address and remove horizontal camera drift at the ankles.
+export function swingChecks({frames,marks,view,target},report,club){
+ const [a,,top,hit]=marks
+ const checks=[]
+ const face=view==='Face-on', sign=target==='left'?-1:1
+ const H=report.height
+ if(report.weak||!H||!['Face-on','Down the line'].includes(view))return checks
+ const pct=x=>x*100/H
+ const feet=p=>mid(p,27,28)[0]
+ const lateral=p=>pct(hips(p)[0]-feet(p))
+ const tilt=p=>Math.atan2(shoulders(p)[0]-hips(p)[0],hips(p)[1]-shoulders(p)[1])*degrees
+ const setup=frames[a].p
+ const baseClear=p=>good(p)&&visible(p,[11,12,23,24,27,28])&&hips(p)[1]-shoulders(p)[1]>.12*H
+ const stable=p=>baseClear(p)&&Math.abs(feet(p)-feet(setup))<.05*H
+ const fmt=x=>Math.abs(x).toFixed(1)+'%'
+ function body(title,end,test,describe,drill,blocked){
+  const before=frames[a+1]?.p
+  const pair=[frames[end-1]?.p,frames[end]?.p]
+  const usable=!blocked&&stable(setup)&&stable(before)&&pair.every(stable)
+  const flag=usable&&pair.every(p=>test(p,setup)&&test(p,before))
+  checks.push({title,usable,flag,from:a,to:end,first:'Address',last:end===top?'Top':'Impact',
+   evidence:usable?describe(pair[1],setup):blocked||'Check that the camera stayed still and your shoulders, hips and feet are visible in both frames.',drill})
+ }
+ if(face){
+  const travel=(p,b)=>sign*(lateral(p)-lateral(b))
+  const shift=(p,b)=>'Your hip center moved '+fmt(travel(p,b))+(travel(p,b)<0?' away from':' toward')+' the target relative to your ankles.'
+  const nose=p=>pct(p[0][0]-feet(p))
+  const chest=p=>pct(shoulders(p)[0]-feet(p))
+  body('Upper body drift',top,(p,b)=>Math.sign(nose(frames[top].p)-nose(setup))*(nose(p)-nose(b))>6&&
+   Math.sign(nose(p)-nose(b))*(chest(p)-chest(b))>3,
+   (p,b)=>'At the top, your nose moved '+direction(nose(p)-nose(b),horizontal)+' and your shoulder center moved '+direction(chest(p)-chest(b),horizontal)+' relative to your ankles.',
+   practice.head,![a,a+1,top-1,top].every(i=>visible(frames[i].p,[0]))&&'Keep your head in view through the top.')
+  body('Backswing sway',top,(p,b)=>travel(p,b)<-6,shift,practice.hips)
+  body('Target-side lean at the top',top,(p,b)=>sign*tilt(p)>10&&sign*(tilt(p)-tilt(b))>10,
+   p=>'At the top, the line from your hips to your shoulders tilted '+Math.abs(tilt(p)).toFixed(1)+'° '+(sign*tilt(p)<0?'away from':'toward')+' the target. Rotation can change this angle on camera.',
+   'Cross your arms and rehearse a slow turn. Pause at the top and check whether your chest tips toward the target.')
+  const transition=[frames[top-1].p,frames[top].p]
+  body('Hip slide',hit,(p,b)=>travel(p,b)>10&&transition.every(q=>travel(p,q)>6),
+   (p,b)=>shift(p,b)+' Some movement toward the target is normal. Compare the turn through impact.',
+   'Make three half swings. Let your lead pocket turn behind you as you move toward the target. Compare the finish on your best strike.',
+   !transition.every(stable)&&'Check the hip and ankle markers at the top.')
+ }else{
+  const side=hand(setup)[0]-hips(setup)[0]
+  const toward=(p,b)=>Math.sign(side)*(lateral(p)-lateral(b))
+  const clearSide=Math.abs(side)>.06*H&&visible(setup,[15,16])
+  body('Early extension',hit,(p,b)=>toward(p,b)>6&&lean(b)-lean(p)>5,
+   (p,b)=>'Your hips moved '+fmt(toward(p,b))+(toward(p,b)>0?' toward':' away from')+' the ball. '+posture(p,b),practice.posture,
+   !clearSide&&'The ball side is unclear. Film down the line with your hands visible at address.')
+  function posture(p,b){
+   return 'Your torso was '+Math.abs(lean(p)-lean(b)).toFixed(1)+'° '+(lean(p)<lean(b)?'more upright':'more inclined')+' at impact than at address.'
+  }
+  body('Loss of posture',hit,(p,b)=>Math.sign(lean(frames[hit].p)-lean(setup))*(lean(p)-lean(b))>10,posture,practice.posture)
+ }
+ const usable=!!club.comparable&&baseClear(setup)&&[face?top:club.up,club.down].every(i=>stable(frames[i]?.p))
+ checks.push({title:face?'Casting':'Over the top',usable,flag:usable&&club.flag,club:true,
+  from:face?top:club.up,to:club.down,first:face?'Top':'Backswing',last:'Downswing',
+  evidence:usable?club.insight:club.comparable?'Check the camera and ankle markers in the comparison frames.':'Check the shaft with Edit club '+(face?'at the top and halfway down.':'at address and at matching hand heights on the way up and down.'),
+  drill:face?'Pause at the top, then rehearse the first half of the downswing slowly. Compare the angle between your lead arm and shaft.':'Pause at the top. Rehearse a slow transition and compare the shaft at the same hand height on the way up and down.'})
+ return checks.sort((x,y)=>Number(y.flag)-Number(x.flag)||Number(y.usable)-Number(x.usable))
+}

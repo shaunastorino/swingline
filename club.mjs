@@ -148,7 +148,7 @@ export function analyzeClub(data){
   add(title,i,i==null?null:inclination(track[i]),'Projected shaft angle from horizontal near half the hand rise. A steeper shaft gives a larger angle.')
  }
  let insight='Check the shaft line against the video. Use Edit club to mark missing or incorrect frames.'
- let flag=false
+ let flag=false,canCompare=false
  if(face){
   const lag=i=>i==null?null:hinge(frames[i].p,track[i],elbow)
   const first=lag(top),next=lag(down)
@@ -158,8 +158,9 @@ export function analyzeClub(data){
   const nearBall=!data.ball||!track[hit]||distance(track[hit].head,[data.ball.x*data.w,data.ball.y*data.h])<.14*size(base)
   const lean=nearBall?shaftLean(track[hit],target):null
   add('Impact lean',hit,lean,'Positive means forward lean. Hidden when the club is far from vertical, far from a marked ball or unclear. Check contact timing first.')
-  if(first!=null && next!=null && track[top].quality!=='estimated' && track[down].quality!=='estimated'){
+  if(Math.abs(base[11][0]-base[12][0])>.06*size(base) && first!=null && next!=null && track[top].quality!=='estimated' && track[down].quality!=='estimated'){
    const loss=first-next
+   canCompare=true
    flag=loss>35&&next<45
    insight=flag?'Possible early release. The projected hinge opened by '+Math.round(loss)+'° before the hands reached halfway down. Verify both frames before working on casting.':
     'Compare hinge at the top and halfway down. Watch for the club and lead arm straightening early. A change in camera perspective can also change these angles.'
@@ -171,10 +172,11 @@ export function analyzeClub(data){
   const steep=inclination(track[down])-inclination(track[up])
   const comparable=Math.abs(hand(frames[up].p)[1]-hand(frames[down].p)[1])<.08*size(base)
   if(comparable&&[setup,track[up],track[down]].every(q=>q.quality!=='estimated')&&Math.abs(setup.head[0]-setup.grip[0])>.08*size(base)){
+   canCompare=true
    flag=delta>.06&&steep>8
-   insight=flag?'Possible over-the-top move. At similar hand heights the shaft midpoint moved toward the ball and the shaft steepened. Check both frames against the setup line.':
+   insight=flag?'Possible over-the-top move. At similar hand heights the shaft midpoint moved '+(100*delta).toFixed(1)+'% of setup height toward the ball and the shaft steepened by '+steep.toFixed(1)+'°. Check both frames against the setup line.':
     'Compare the two plane readings at similar hand heights. Look for a steeper shaft moving toward the ball on the way down. This cannot determine the club path through contact.'
   }
  }
- return {track,count,total:f-a+1,rows,insight,flag,face,up,down,elbow}
+ return {track,count,total:f-a+1,rows,insight,flag,comparable:canCompare,face,up,down,elbow}
 }

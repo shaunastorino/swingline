@@ -250,3 +250,25 @@ a{color:var(--green)}
  #thumbs{gap:4px}
 }
 @media(prefers-reduced-motion:reduce){button{transition:none}}
+
+/* Camera-specific swing checks */
+#checks{padding:4px 0 16px;margin-bottom:16px;border-bottom:1px solid var(--line)}
+#checkCount,.check small{font-size:13px;font-weight:500;color:var(--sub)}
+#checkNote,.check p{font-size:14px;margin-top:8px}
+#targetField{padding:8px 0 0}
+#target{min-height:36px;padding:4px 8px}
+#flags:not(:empty){margin-top:12px}
+#flags .check{padding:0 16px;background:#f5efe2;border-radius:8px;margin-bottom:8px}
+#flags small{color:#824510}
+.check summary,#otherChecks>summary{min-height:44px;gap:8px}
+.check summary{color:var(--ink)}
+.check summary span{flex:1}
+.check small{white-space:nowrap}
+.check summary svg:last-child{margin-left:0}
+.check[open]{padding-bottom:12px}
+#flags .check[open]{padding-bottom:16px}
+.check p:first-of-type{margin-top:0}
+.check .jump{flex-wrap:wrap;margin:12px 0 4px}
+.check .jump button{min-height:36px;padding:4px 8px}
+#otherList .check{border-top:1px solid var(--line)}
+@media print{.check{break-inside:avoid}#checks{margin-top:16px}}
